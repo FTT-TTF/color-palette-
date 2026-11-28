@@ -22,6 +22,8 @@
   }
 
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const lowPower =
+    window.matchMedia('(pointer: coarse)').matches || window.innerWidth < 760;
   const toRgb = (hex, fallback = [1, 0.42, 0.21]) => {
     if (typeof hex !== 'string') return fallback;
     let value = hex.trim().replace('#', '');
@@ -222,13 +224,15 @@
   let active = false;
   let lastMoveAt = 0;
   let velocity = [0, 0];
+  let lastFrame = 0;
+  let scrollUntil = 0;
   const TRAIL = 6;
   const trailSamples = [];
   const trailPositions = new Float32Array(TRAIL * 2);
   const trailWeights = new Float32Array(TRAIL);
 
   function resize() {
-    const scale = window.innerWidth < 720 ? 0.45 : 0.6;
+    const scale = lowPower ? 0.32 : 0.6;
     width = Math.max(1, Math.min(1100, Math.round(window.innerWidth * scale)));
     height = Math.max(1, Math.min(900, Math.round(window.innerHeight * scale)));
     if (canvas.width !== width || canvas.height !== height) {
@@ -291,8 +295,24 @@
     }
   }
 
-  function tick() {
+  function tick(now = performance.now()) {
     if (!running) return;
+
+    // Touch devices render the fluid at a lower internal resolution and
+    // 30fps, and skip GPU work while the page is being scrolled.
+    const interval = lowPower ? 33 : 16;
+    if (now - lastFrame < interval) {
+      raf = window.requestAnimationFrame(tick);
+      return;
+    }
+    lastFrame = now;
+    // Keep wheel and touch scrolling smooth by pausing the background
+    // while the page is actively scrolling, on every device class.
+    if (now < scrollUntil) {
+      raf = window.requestAnimationFrame(tick);
+      return;
+    }
+
     velocity[0] *= 0.9;
     velocity[1] *= 0.9;
     draw();
@@ -343,8 +363,13 @@
   document.body.classList.add('fluid-ready');
   canvas.classList.add('is-ready');
 
+  function onScroll() {
+    scrollUntil = performance.now() + 180;
+  }
+
   window.addEventListener('resize', resize, { passive: true });
   window.addEventListener('pointermove', onPointerMove, { passive: true });
+  window.addEventListener('scroll', onScroll, { passive: true });
   document.addEventListener('pointerleave', onPointerLeave, { passive: true });
   window.addEventListener('visibilitychange', () => {
     if (document.hidden) stop();

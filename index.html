@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="CHROMA 色谱 —— 输入 1–8 个颜色，生成单色、邻近、渐变、优化、和谐与智能电影级配色，并找到适合的应用场景。">
+  <meta name="description" content="CHROMA 色谱 —— 输入 1–8 个颜色，生成单色、邻近、渐变、优化与智能电影级配色，并找到适合的应用场景。">
   <meta name="theme-color" content="#08090b">
   <title>色谱 CHROMA · 配色灵感生成器</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2308090b'/%3E%3Crect x='7' y='14' width='3.5' height='11' rx='1.5' fill='%23ff6b35'/%3E%3Crect x='12.5' y='9' width='3.5' height='16' rx='1.5' fill='%23ff9a6c'/%3E%3Crect x='18' y='5' width='3.5' height='20' rx='1.5' fill='%23f3f1ec'/%3E%3Crect x='23.5' y='11' width='3.5' height='14' rx='1.5' fill='%232ec4b6'/%3E%3C/svg%3E">
@@ -39,7 +39,6 @@
         <a href="#analogous" data-spy="analogous">邻近</a>
         <a href="#gradients" data-spy="gradients">渐变</a>
         <a href="#harmonize" data-spy="harmonize">优化</a>
-        <a href="#harmony" data-spy="harmony">和谐</a>
         <a href="#cinematic" data-spy="cinematic">电影</a>
         <a href="#applications" data-spy="applications">场景</a>
         <a href="#interface" data-spy="interface">界面</a>
@@ -49,10 +48,6 @@
         <button class="btn btn-ghost btn-sm" type="button" data-action="random" aria-label="随机灵感">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3.2a3 3 0 0 1 2.4 1.2l5 6.6a3 3 0 0 0 2.4 1.2H20M17.5 13.5 20 16l-2.5 2.5M4 17h3.2a3 3 0 0 0 2.4-1.2l.8-1.1M13.6 9.2l.8-1a3 3 0 0 1 2.4-1.2H20M17.5 4.5 20 7l-2.5 2.5"/></svg>
           <span>随机灵感</span>
-        </button>
-        <button class="btn btn-primary btn-sm" type="button" data-action="export">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 21h16"/></svg>
-          <span>导出</span>
         </button>
       </div>
     </div>
@@ -68,8 +63,8 @@
               CHROMA / 色彩和谐引擎
               <span class="kicker-alt">OKLCH POWERED</span>
             </p>
-            <h1 id="hero-title">输入颜色，<br><span class="grad-text">生成整套配色。</span></h1>
-            <p class="hero-sub">从一组颜色出发，得到单色、邻近、渐变、优化、和谐与智能电影级配色；再落成界面，并找到适合的应用场景。</p>
+            <h1 id="hero-title"><span class="wd-line"><span>输入颜色，</span></span><span class="wd-line"><span class="grad-text">生成整套配色。</span></span></h1>
+            <p class="hero-sub">从一组颜色出发，得到单色、邻近、渐变、优化与智能电影级配色；再落成界面，并找到适合的应用场景。</p>
           </div>
 
           <aside class="hero-preview" aria-label="当前主色预览">
@@ -112,16 +107,24 @@
                 placeholder="输入 HEX，如 FF6B35，按 Enter 添加"
               >
             </label>
-            <label class="color-add" title="打开取色器">
-              <input type="color" id="color-picker" value="#ff6b35" aria-label="使用取色器添加颜色">
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-              <span>取色</span>
-            </label>
             <button class="btn btn-primary btn-generate" type="submit" id="generate-btn">
               <span class="btn-generate-label">生成配色</span>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m0 0-5-5m5 5-5 5"/></svg>
             </button>
           </form>
+
+          <div class="hsv-launcher">
+            <button class="hsv-trigger" id="hsv-trigger" type="button" aria-haspopup="dialog" aria-controls="hsv-overlay">
+              <span class="hsv-trigger-orb" aria-hidden="true"></span>
+              <span class="hsv-trigger-copy">
+                <strong>HSV 取色</strong>
+              </span>
+              <span class="hsv-trigger-arrow" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M8 5h8v14H8z"/><path d="m11 9 3 3-3 3"/></svg>
+              </span>
+            </button>
+            <span class="hsv-launcher-note">色环取色器</span>
+          </div>
 
           <div class="console-foot">
             <div class="presets" aria-label="配色灵感预设">
@@ -161,7 +164,6 @@
       <a href="#analogous" data-spy="analogous">邻近</a>
       <a href="#gradients" data-spy="gradients">渐变</a>
       <a href="#harmonize" data-spy="harmonize">优化</a>
-      <a href="#harmony" data-spy="harmony">和谐</a>
       <a href="#cinematic" data-spy="cinematic">电影</a>
       <a href="#applications" data-spy="applications">场景</a>
       <a href="#interface" data-spy="interface">界面</a>
@@ -198,13 +200,13 @@
         <div class="section-head">
           <div class="section-index">03</div>
           <div class="section-copy">
-            <p class="eyebrow">GRADIENT LAB</p>
+            <p class="eyebrow">渐变实验室</p>
             <h2 id="gradients-title">渐变色方案</h2>
-            <p class="section-desc">先用你选择的颜色直接生成，再把它们优化成更协调的配色生成渐变。</p>
+            <p class="section-desc">36 种渐变类型，整合为基础、流体光学、材质光效、氛围纹理、数字几何五类；点击分类，右侧标签从顶部落下堆叠。</p>
           </div>
-          <div class="section-meta">8 RECIPES<span class="meta-suffix"> / DIRECT + OPTIMIZED</span></div>
+          <div class="section-meta">36 种<span class="meta-suffix"> / 5 类</span></div>
         </div>
-        <div class="gradient-groups" data-grid="gradients"></div>
+        <div class="gradient-lab" data-grid="gradients"></div>
       </section>
 
       <section class="palette-section" id="harmonize" data-section="harmonize" aria-labelledby="harmonize-title">
@@ -220,22 +222,9 @@
         <div class="grid grid--harmonize" data-grid="harmonize"></div>
       </section>
 
-      <section class="palette-section" id="harmony" data-section="harmony" aria-labelledby="harmony-title">
-        <div class="section-head">
-          <div class="section-index">05</div>
-          <div class="section-copy">
-            <p class="eyebrow">COLOR HARMONY</p>
-            <h2 id="harmony-title">和谐配色</h2>
-            <p class="section-desc">互补、分裂互补、三角与四角 —— 让对比有章法。</p>
-          </div>
-          <div class="section-meta">4 SCHEMES<span class="meta-suffix"> / 5 COLORS</span></div>
-        </div>
-        <div class="grid grid--two" data-grid="harmony"></div>
-      </section>
-
       <section class="palette-section" id="cinematic" data-section="cinematic" aria-labelledby="cinematic-title">
         <div class="section-head">
-          <div class="section-index">06</div>
+          <div class="section-index">05</div>
           <div class="section-copy">
             <p class="eyebrow">SMART CINEMATIC</p>
             <h2 id="cinematic-title">电影级配色</h2>
@@ -248,20 +237,20 @@
 
       <section class="palette-section" id="applications" data-section="applications" aria-labelledby="applications-title">
         <div class="section-head">
-          <div class="section-index">07</div>
+          <div class="section-index">06</div>
           <div class="section-copy">
             <p class="eyebrow">WHERE IT WORKS</p>
             <h2 id="applications-title">适用场景</h2>
-            <p class="section-desc">从色相、明度、饱和度与对比度出发，判断这组颜色适合出现在哪里。</p>
+            <p class="section-desc">从色相、明度、饱和度与对比度出发，从 14 个场景模型中给出 9 个最匹配的应用场景。</p>
           </div>
-          <div class="section-meta">6 SCENES<span class="meta-suffix"> / MATCH %</span></div>
+          <div class="section-meta">9 SCENES<span class="meta-suffix"> / 14 MODELS</span></div>
         </div>
         <div class="grid grid--three" data-grid="applications"></div>
       </section>
 
       <section class="palette-section" id="interface" data-section="interface" aria-labelledby="interface-title">
         <div class="section-head">
-          <div class="section-index">08</div>
+          <div class="section-index">07</div>
           <div class="section-copy">
             <p class="eyebrow">INTERFACE THEMES</p>
             <h2 id="interface-title">界面主题</h2>
@@ -280,10 +269,7 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3.2a3 3 0 0 1 2.4 1.2l5 6.6a3 3 0 0 0 2.4 1.2H20M17.5 13.5 20 16l-2.5 2.5M4 17h3.2a3 3 0 0 0 2.4-1.2l.8-1.1M13.6 9.2l.8-1a3 3 0 0 1 2.4-1.2H20M17.5 4.5 20 7l-2.5 2.5"/></svg>
             换一组灵感
           </button>
-          <button class="btn btn-ghost" type="button" data-action="export">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 21h16"/></svg>
-            导出全部
-          </button>
+
         </div>
         <p class="outro-note">所有颜色均由 OKLCH 感知色彩空间实时计算，并自动完成色域映射。</p>
       </section>
@@ -343,6 +329,57 @@
     </div>
   </div>
 
+  <div class="hsv-overlay" id="hsv-overlay" hidden>
+    <div class="hsv-backdrop" data-hsv-close></div>
+    <div class="hsv-dialog" role="dialog" aria-modal="true" aria-labelledby="hsv-title" tabindex="-1">
+      <button class="hsv-close" type="button" data-hsv-close aria-label="关闭 HSV 取色器">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+      <div class="hsv-flipper" id="hsv-flipper">
+        <section class="hsv-face hsv-face--front">
+          <div class="hsv-front-inner">
+            <p class="eyebrow">HSV PICKER</p>
+            <h2 id="hsv-title">色环取色</h2>
+            <p>液态玻璃卡面，流光边框跟随当前颜色。点按后翻到背面，展开 HSV 色环。</p>
+            <span class="hsv-front-swatch" id="hsv-front-swatch" aria-hidden="true"></span>
+            <span class="hsv-front-hint">正在翻转到色环 →</span>
+          </div>
+        </section>
+        <section class="hsv-face hsv-face--back">
+          <div class="hsv-back-inner">
+            <header class="hsv-back-head">
+              <div>
+                <p class="eyebrow">HSV WHEEL</p>
+                <h3>选择颜色</h3>
+              </div>
+              <span class="hsv-live-dot" id="hsv-live-dot" aria-hidden="true"></span>
+            </header>
+            <div class="hsv-wheel-wrap">
+              <div class="hsv-hue-ring" id="hsv-hue-ring" aria-label="色相环，拖动选择色相">
+                <span class="hsv-marker" id="hsv-marker" aria-hidden="true"></span>
+              </div>
+              <div class="hsv-sv-square" id="hsv-sv-square" aria-label="饱和度与明度选区，拖动选择">
+                <span class="hsv-sv-marker" id="hsv-sv-marker" aria-hidden="true"></span>
+              </div>
+            </div>
+            <div class="hsv-readout">
+              <span class="hsv-preview" id="hsv-preview" aria-hidden="true"></span>
+              <div>
+                <strong id="hsv-hex">#FF6B35</strong>
+                <small id="hsv-values">H 39° / S 79% / V 100%</small>
+              </div>
+            </div>
+            <footer class="hsv-actions">
+              <button class="btn btn-ghost btn-sm" type="button" data-hsv-close>取消</button>
+              <button class="btn btn-primary btn-sm" type="button" id="hsv-apply">添加此颜色</button>
+            </footer>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <script src="matter.min.js" defer></script>
   <script src="fluid.js" defer></script>
   <script src="cinematic-extra.js" defer></script>
   <script src="cinematic.js" defer></script>
