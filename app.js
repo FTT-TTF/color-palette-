@@ -217,8 +217,8 @@
     return rgbToHex(hslToRgb(h, s, l));
   }
 
-  function inkFor(hex) {
-    return contrastRatio(hex, '#ffffff') >= contrastRatio(hex, '#0b0b0d') ? '#ffffff' : '#0b0b0d';
+  function inkFor(hex, dark = '#0b0b0d') {
+    return contrastRatio(hex, '#ffffff') >= contrastRatio(hex, dark) ? '#ffffff' : dark;
   }
 
   function rgbString(hex) {
@@ -296,7 +296,9 @@
       const colors = levels.map((l, i) =>
         cAt(clamp(l, 0.035, 0.985), base.c * chromaScale[i], base.h, names[i])
       );
-      return makePalette({
+      const generatedAnchorHex = colors[2].hex;
+      colors[2] = { hex: ctx.colorHexes[index], name: names[2] };
+      const palette = makePalette({
         id: `mono-${index + 1}`,
         group: 'mono',
         tag: `MONO / 0${index + 1}`,
@@ -306,6 +308,8 @@
         footerLeft: `H ${Math.round(base.h)}° · C ${base.c.toFixed(3)}`,
         footerRight: '5 STEPS'
       });
+      palette.generatedAnchorHex = generatedAnchorHex;
+      return palette;
     });
   }
 
@@ -643,6 +647,273 @@
       palette.single = single;
       return palette;
     });
+  }
+
+  /* ============================================================
+     Harmony Lab — four relationships × three intensities
+     ============================================================ */
+  const HARMONY_DIRECTIONS = [
+    {
+      id: 'resonance',
+      title: '色相共鸣',
+      en: 'HUE RESONANCE',
+      short: '让色相进入同一组和声关系',
+      desc: '以主色为锚点，把其他颜色推向最接近的邻近或互补和声，保留色彩身份，同时让它们彼此回应。'
+    },
+    {
+      id: 'contrast',
+      title: '对比张力',
+      en: 'CONTRAST TENSION',
+      short: '保留个性，拉开明暗与彩度',
+      desc: '不把颜色磨平，而是围绕主色扩大明度层次和视觉重量差，让配色更有锋面与节奏。'
+    },
+    {
+      id: 'soften',
+      title: '柔和统一',
+      en: 'SOFT UNIFY',
+      short: '降低刺激，建立耐看的灰调',
+      desc: '温和压缩明度差、彩度与色相跨度，让多个颜色进入同一个柔焦层，适合长时间观看。'
+    },
+    {
+      id: 'atmosphere',
+      title: '氛围塑造',
+      en: 'ATMOSPHERE',
+      short: '用色温和明暗建立画面气候',
+      desc: '根据主色判断冷暖方向，为整组颜色加入统一的色温、明暗和低照度关系，生成电影感或复古感。'
+    }
+  ];
+
+  const HARMONY_INTENSITIES = [
+    { id: 'mild', label: '轻度', en: 'MILD', t: 0.28, desc: '只做轻微偏移，尽量保留原始颜色。' },
+    { id: 'medium', label: '适中', en: 'MEDIUM', t: 0.52, desc: '在原始差异与整体协调之间取平衡。' },
+    { id: 'strong', label: '强烈', en: 'STRONG', t: 0.76, desc: '允许更明显的色相、明度和彩度调整。' }
+  ];
+
+  function harmonySignedDelta(from, to) {
+    return mod(to - from + 540, 360) - 180;
+  }
+
+  function harmonyNearestTarget(delta, targets) {
+    return targets.reduce((best, target) =>
+      Math.abs(harmonySignedDelta(delta, target)) < Math.abs(harmonySignedDelta(delta, best)) ? target : best
+    , targets[0]);
+  }
+
+  function harmonyContrast(bases) {
+    if (bases.length < 2) return 1;
+    const lums = bases.map((base) => relativeLuminance(oklchToHex(base.l, base.c, base.h)));
+    return (Math.max(...lums) + 0.05) / (Math.min(...lums) + 0.05);
+  }
+
+  function harmonyMetrics(originalHexes, colors) {
+    const before = originalHexes.map((hex) => hexToOklch(hex));
+    const after = colors.map((color) => hexToOklch(color.hex));
+    const count = Math.max(before.length, after.length, 1);
+    const pairBase = (index) => before[index % Math.max(before.length, 1)] || before[0];
+    const hueShift = after.reduce((sum, color, index) =>
+      sum + Math.abs(harmonySignedDelta(pairBase(index).h, color.h)), 0) / count;
+    const dL = after.reduce((sum, color, index) => sum + color.l - pairBase(index).l, 0) / count;
+    const dC = after.reduce((sum, color, index) => sum + color.c - pairBase(index).c, 0) / count;
+    const lDelta = after.reduce((sum, color, index) => sum + Math.abs(color.l - pairBase(index).l), 0) / count;
+    const cDelta = after.reduce((sum, color, index) => sum + Math.abs(color.c - pairBase(index).c), 0) / count;
+    const beforeStats = paletteStats(before);
+    const afterStats = paletteStats(after);
+    const contrastBefore = harmonyContrast(before);
+    const contrastAfter = harmonyContrast(after);
+    return {
+      hueShift,
+      dL,
+      dC,
+      contrastBefore,
+      contrastAfter,
+      spreadBefore: beforeStats.spread,
+      spreadAfter: afterStats.spread,
+      lDelta,
+      cDelta
+    };
+  }
+
+  function harmonyStyleName(directionId, intensityId, metrics, primary) {
+    const names = {
+      resonance: ['同频轻移', '和声共振', '深频共鸣'],
+      contrast: ['边缘微差', '锋面张力', '硬光切分'],
+      soften: ['薄雾一层', '柔焦协调', '奶霜低语'],
+      atmosphere: primary.h >= 15 && primary.h <= 145
+        ? ['暖雾胶片', '琥珀夜色', '黄昏余温']
+        : primary.h >= 160 && primary.h <= 310
+          ? ['冷雾清晨', '蓝调夜航', '深海回声']
+          : ['中性胶片', '旧银盐', '低照度']
+    };
+    const index = HARMONY_INTENSITIES.findIndex((item) => item.id === intensityId);
+    return names[directionId][Math.max(0, index)];
+  }
+
+  function harmonyNote(directionId, metrics) {
+    const signed = (value) => {
+      const n = value * 100;
+      if (Math.abs(n) < 0.05) return '0.0';
+      return `${n > 0 ? '+' : ''}${n.toFixed(1)}`;
+    };
+    const parts = [];
+    if (metrics.hueShift >= 0.4) parts.push(`平均色相偏移 ${metrics.hueShift.toFixed(1)}°`);
+    if (Math.abs(metrics.dL) >= 0.006) parts.push(`明度 ${signed(metrics.dL)}`);
+    if (Math.abs(metrics.dC) >= 0.003) parts.push(`彩度 ${signed(metrics.dC)}`);
+    if (Math.abs(metrics.contrastAfter - metrics.contrastBefore) >= 0.08) {
+      parts.push(`明暗对比度 ${metrics.contrastBefore.toFixed(1)}→${metrics.contrastAfter.toFixed(1)}`);
+    }
+    const lead = {
+      resonance: '色相向主色和声关系靠拢',
+      contrast: '保留色相，扩大明暗与视觉重量差',
+      soften: '压缩彩度与明度跨度，降低刺激',
+      atmosphere: '统一色温与明暗，建立画面气候'
+    }[directionId];
+    return parts.length ? `${lead}：${parts.join(' · ')}` : `${lead}；当前已是较稳定状态。`;
+  }
+
+  function harmonyOptimize(ctx, directionId, intensityId, lockedIndices) {
+    const bases = ctx.bases;
+    const primary = bases[0];
+    const intensity = HARMONY_INTENSITIES.find((item) => item.id === intensityId) || HARMONY_INTENSITIES[1];
+    const t = intensity.t;
+    const single = bases.length === 1;
+
+    if (single) {
+      const base = primary;
+      const specs = directionId === 'resonance'
+        ? [[-36, -0.12, 0.6], [-18, -0.04, 0.8], [18, 0.05, 1], [36, 0.12, 0.55]]
+        : directionId === 'contrast'
+          ? [[-4, -0.28, 0.75], [-2, -0.14, 1], [2, 0.16, 0.9], [4, 0.3, 0.55]]
+          : directionId === 'soften'
+            ? [[-10, -0.12, 0.55], [-4, -0.06, 0.7], [6, 0.04, 0.7], [12, 0.1, 0.5]]
+            : [[-18, -0.08, 0.65], [-8, -0.03, 0.8], [10, 0.02, 0.9], [20, 0.08, 0.6]];
+      const warm = base.h >= 15 && base.h <= 145;
+      const targetHue = warm ? 58 : base.h >= 160 && base.h <= 310 ? 238 : 42;
+      const colors = [{
+        hex: ctx.colorHexes[0],
+        name: '主色',
+        isPrimary: true,
+        locked: true
+      }];
+      specs.forEach(([offset, lShift, cScale], index) => {
+        const l = clamp(base.l + lShift * t, 0.08, 0.95);
+        const c = clamp(base.c * cScale, 0.015, 0.3);
+        const h = directionId === 'atmosphere'
+          ? mixHue(base.h, targetHue, t * (0.35 + index * 0.08))
+          : mod(base.h + offset * t, 360);
+        colors.push({
+          hex: oklchToHex(l, c, h),
+          name: hueName(c, h),
+          isPrimary: false,
+          locked: false
+        });
+      });
+      return colors;
+    }
+
+    const meanHue = circularMeanHue(bases);
+    const meanL = average(bases.map((base) => base.l));
+    return bases.map((base, index) => {
+      const preserve = index === 0 || lockedIndices.has(index);
+      if (preserve) {
+        return {
+          hex: ctx.colorHexes[index],
+          name: index === 0 ? '主色' : base.name || hueName(base.c, base.h),
+          isPrimary: index === 0,
+          locked: true
+        };
+      }
+
+      let l = base.l;
+      let c = base.c;
+      let h = base.h;
+
+      if (directionId === 'resonance') {
+        if (c > 0.018) {
+          const delta = harmonySignedDelta(primary.h, base.h);
+          const target = harmonyNearestTarget(delta, [0, 30, -30, 45, -45, 60, -60, 90, -90, 120, -120, 150, -150, 180]);
+          h = mod(base.h + (target - delta) * t * 0.86, 360);
+          c = clamp(c * (1 - t * 0.05), 0.008, 0.4);
+        }
+        l = clamp(base.l + harmonySignedDelta(primary.h, base.h) * 0 + (primary.l - base.l) * t * 0.06, 0.06, 0.96);
+      } else if (directionId === 'contrast') {
+        const direction = Math.abs(base.l - meanL) < 0.035
+          ? (index % 2 ? 1 : -1)
+          : Math.sign(base.l - meanL);
+        l = base.l <= 0.1 || base.l >= 0.9
+          ? base.l
+          : clamp(meanL + (base.l - meanL) * (1 + t * 0.92) + direction * t * 0.035, 0.12, 0.94);
+        c = base.c < 0.008 ? base.c : clamp(base.c * (1 + t * 0.16), 0.008, 0.4);
+        h = mod(base.h + direction * t * 2.4, 360);
+      } else if (directionId === 'soften') {
+        h = mixHue(base.h, meanHue, t * 0.5);
+        l = clamp(meanL + (base.l - meanL) * (1 - t * 0.5), 0.12, 0.92);
+        c = clamp(base.c * (1 - t * 0.56), 0, 0.35);
+      } else {
+        const warm = primary.h >= 15 && primary.h <= 145;
+        const targetHue = warm ? 58 : primary.h >= 160 && primary.h <= 310 ? 238 : 42;
+        h = mixHue(base.h, targetHue, t * 0.56);
+        l = clamp(base.l + (warm ? t * 0.055 : -t * 0.055) + (base.l - meanL) * t * 0.08, 0.08, 0.94);
+        c = clamp(base.c * (1 - t * 0.42), 0, 0.35);
+      }
+
+      return {
+        hex: oklchToHex(l, c, h),
+        name: hueName(c, h),
+        isPrimary: false,
+        locked: false
+      };
+    });
+  }
+
+  function buildHarmonyLab(ctx) {
+    const validLocks = Array.from(state.harmonyLocks || []).filter(
+      (index) => Number.isInteger(index) && index > 0 && index < ctx.colorHexes.length
+    );
+    const lockedIndices = new Set([0, ...validLocks]);
+    const original = ctx.colorHexes.map((hex, index) => {
+      const lch = hexToOklch(hex);
+      return {
+        hex,
+        index,
+        lch,
+        name: index === 0 ? '主色' : ctx.bases[index].name || hueName(lch.c, lch.h),
+        locked: index === 0 || lockedIndices.has(index)
+      };
+    });
+
+    const directions = HARMONY_DIRECTIONS.map((direction) => {
+      const variants = {};
+      HARMONY_INTENSITIES.forEach((intensity) => {
+        const colors = harmonyOptimize(ctx, direction.id, intensity.id, lockedIndices);
+        const metrics = harmonyMetrics(ctx.colorHexes, colors);
+        const palette = makePalette({
+          id: `harmony-${direction.id}-${intensity.id}`,
+          group: 'harmonize',
+          tag: `LAB / ${direction.en}`,
+          title: direction.title,
+          subtitle: intensity.desc,
+          colors,
+          footerLeft: `${colors.length} COLORS`,
+          footerRight: intensity.en
+        });
+        palette.direction = direction.id;
+        palette.intensity = intensity.id;
+        palette.metrics = metrics;
+        palette.note = harmonyNote(direction.id, metrics);
+        palette.styleName = harmonyStyleName(direction.id, intensity.id, metrics, ctx.primary);
+        variants[intensity.id] = {
+          intensity,
+          colors,
+          metrics,
+          palette,
+          note: palette.note,
+          styleName: palette.styleName
+        };
+      });
+      return { ...direction, variants };
+    });
+
+    return { original, directions, lockedIndices: Array.from(lockedIndices) };
   }
 
   function buildApplications(ctx) {
@@ -1938,7 +2209,7 @@
       ctx,
       mono: buildMono(ctx),
       analogous: buildAnalogousExplorer(ctx),
-      harmonize: buildHarmonize(ctx),
+      harmonize: buildHarmonyLab(ctx),
       cinematic: buildCinematic(ctx),
       gradients: buildGradients(ctx),
       themes: buildThemes(ctx),
@@ -1949,8 +2220,9 @@
   /* ============================================================
      State
      ============================================================ */
+  const DEFAULT_COLORS = ['#ff6b35', '#2ec4b6'];
   const state = {
-    colors: ['#ff6b35', '#2ec4b6'],
+    colors: [...DEFAULT_COLORS],
     registry: new Map(),
     gradients: new Map(),
     themes: new Map(),
@@ -1958,6 +2230,13 @@
     data: null,
     exportTab: 'css',
     export: { css: '', json: '' },
+    paletteDensity: 'compact',
+    harmonyDirection: 'resonance',
+    harmonyIntensity: 'medium',
+    harmonyLocks: new Set(),
+    harmonyProgress: 100,
+    harmonyUndo: null,
+    harmonyProgressData: null,
     siteThemeMode: null,
     appliedThemeId: null,
     themeAnimating: false,
@@ -1967,6 +2246,110 @@
 
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const canHover = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+  const PREVIEW_SCENES = [
+    { id: 'poster', caption: '平面海报 / Poster' },
+    { id: 'mobile', caption: '移动端 UI / Mobile' },
+    { id: 'web', caption: '网页设计 / Web' },
+    { id: 'illustration', caption: '插画配色 / Illustration' },
+    { id: 'brand', caption: '品牌延展 / Brand' }
+  ];
+  const loadFavoriteStore = () => import('./favorites-storage.js?v=2');
+  let favorites = null;
+  let favoriteReadError = '';
+
+  const MOOD_GROUPS = [
+    {
+      id: 'emotion', title: '情绪', en: 'EMOTION',
+      items: ['宁静', '孤独', '快乐', '忧郁', '浪漫', '治愈', '温柔', '神秘']
+    },
+    {
+      id: 'atmosphere', title: '氛围', en: 'ATMOSPHERE',
+      items: ['梦幻', '清冷', '温暖', '压抑', '空灵', '慵懒', '静谧', '热烈']
+    },
+    {
+      id: 'scene', title: '场景', en: 'SCENE',
+      items: ['雨夜', '日落', '森林', '海边', '雪夜', '夏日', '黄昏', '星空']
+    },
+    {
+      id: 'style', title: '风格', en: 'STYLE',
+      items: ['复古', '极简', '电影感', '莫兰迪', '赛博朋克', '日系', '复古胶片']
+    }
+  ];
+
+  const MOOD_TRAITS = {
+    '宁静': { h: 154, s: .14, l: .60, spread: 22, word: '静息' },
+    '孤独': { h: 245, s: .24, l: .34, spread: 26, word: '独白' },
+    '快乐': { h: 48, s: .68, l: .70, spread: 42, word: '晴光' },
+    '忧郁': { h: 232, s: .32, l: .42, spread: 24, word: '蓝调' },
+    '浪漫': { h: 345, s: .22, l: .70, spread: 34, word: '余晖' },
+    '治愈': { h: 165, s: .32, l: .66, spread: 30, word: '微光' },
+    '温柔': { h: 22, s: .28, l: .72, spread: 28, word: '柔光' },
+    '神秘': { h: 272, s: .34, l: .34, spread: 34, word: '暗涌' },
+    '梦幻': { h: 285, s: .38, l: .66, spread: 38, word: '漫游' },
+    '清冷': { h: 205, s: .20, l: .60, spread: 20, word: '冷雾' },
+    '温暖': { h: 28, s: .52, l: .62, spread: 34, word: '暖意' },
+    '压抑': { h: 250, s: .16, l: .30, spread: 20, word: '低云' },
+    '空灵': { h: 190, s: .22, l: .76, spread: 26, word: '空谷' },
+    '慵懒': { h: 38, s: .24, l: .60, spread: 24, word: '午后' },
+    '静谧': { h: 225, s: .18, l: .42, spread: 20, word: '静夜' },
+    '热烈': { h: 15, s: .62, l: .56, spread: 44, word: '炽焰' },
+    '雨夜': { h: 242, s: .20, l: .32, spread: 22, word: '雨幕' },
+    '日落': { h: 25, s: .42, l: .65, spread: 32, word: '余晖' },
+    '森林': { h: 145, s: .20, l: .48, spread: 24, word: '林间' },
+    '海边': { h: 195, s: .38, l: .61, spread: 32, word: '潮汐' },
+    '雪夜': { h: 212, s: .08, l: .82, spread: 16, word: '雪夜' },
+    '夏日': { h: 43, s: .62, l: .72, spread: 38, word: '夏日' },
+    '黄昏': { h: 20, s: .36, l: .54, spread: 30, word: '黄昏' },
+    '星空': { h: 260, s: .42, l: .36, spread: 38, word: '星夜' },
+    '复古': { h: 38, s: .30, l: .51, spread: 58, word: '旧日' },
+    '极简': { h: 20, s: .03, l: .76, spread: 10, word: '留白' },
+    '电影感': { h: 218, s: .16, l: .36, spread: 20, word: '银幕' },
+    '莫兰迪': { h: 160, s: .11, l: .61, spread: 22, word: '灰调' },
+    '赛博朋克': { h: 305, s: .62, l: .55, spread: 52, word: '霓虹' },
+    '日系': { h: 36, s: .18, l: .72, spread: 20, word: '日常' },
+    '复古胶片': { h: 35, s: .26, l: .50, spread: 56, word: '胶片' }
+  };
+
+  const MOOD_PAIR_NAMES = {
+    '宁静|森林': '林间静息',
+    '森林|宁静': '林间静息',
+    '浪漫|日落': '落日余晖',
+    '日落|浪漫': '落日余晖',
+    '孤独|雨夜': '午夜静谧',
+    '雨夜|孤独': '午夜静谧',
+    '梦幻|星空': '星夜漫游',
+    '星空|梦幻': '星夜漫游',
+    '复古|胶片': '旧日胶片',
+    '胶片|复古': '旧日胶片',
+    '复古|复古胶片': '旧日胶片',
+    '复古胶片|复古': '旧日胶片',
+    '温暖|夏日': '夏日微风',
+    '夏日|温暖': '夏日微风',
+    '忧郁|雨夜': '雨夜蓝调',
+    '雨夜|忧郁': '雨夜蓝调',
+    '温柔|海边': '潮汐微光',
+    '海边|温柔': '潮汐微光',
+    '清冷|雪夜': '雪夜冷光',
+    '雪夜|清冷': '雪夜冷光',
+    '热烈|黄昏': '赤色黄昏',
+    '黄昏|热烈': '赤色黄昏',
+    '神秘|星空': '深空秘语',
+    '星空|神秘': '深空秘语'
+  };
+
+  const MOOD_ALIASES = [
+    [/雨/, '雨夜'], [/海/, '海边'], [/雪/, '雪夜'], [/森林|林间/, '森林'],
+    [/日落|夕阳/, '日落'], [/星/, '星空'], [/复古|旧日/, '复古'],
+    [/赛博|霓虹/, '赛博朋克'], [/莫兰迪|灰调/, '莫兰迪'],
+    [/电影|银幕/, '电影感'], [/日系|日常/, '日系']
+  ];
+
+  let moodSelected = new Set(['宁静', '森林']);
+  let moodCustomKeywords = [];
+  let moodColors = [];
+  let moodOpen = false;
+  let moodLastFocus = null;
+  let moodVariant = 0;
 
   const els = {
     header: $('#site-header'),
@@ -1980,12 +2363,18 @@
     hsvMarker: $('#hsv-marker'),
     hsvSvSquare: $('#hsv-sv-square'),
     hsvSvMarker: $('#hsv-sv-marker'),
-    hsvHex: $('#hsv-hex'),
+    hsvHex: $('#hsv-hex-input'),
+    hsvHexInput: $('#hsv-hex-input'),
+    hsvHueSlider: $('#hsv-hue-slider'),
     hsvValues: $('#hsv-values'),
+    hsvHueValue: $('#hsv-hue-value'),
+    hsvSaturationValue: $('#hsv-saturation-value'),
+    hsvBrightnessValue: $('#hsv-brightness-value'),
     hsvPreview: $('#hsv-preview'),
     hsvFrontSwatch: $('#hsv-front-swatch'),
     hsvLiveDot: $('#hsv-live-dot'),
     hsvApply: $('#hsv-apply'),
+    themeSwitch: $('#theme-switch'),
     error: $('#form-error'),
     count: $('#color-count'),
     countLabel: $('#color-count-label'),
@@ -1994,9 +2383,33 @@
     harmonizeCount: $('#harmonize-count'),
     harmonizeLabel: $('#harmonize-label'),
     total: $('#palette-total'),
-    heroBars: $('#hero-bars'),
-    heroHex: $('#hero-hex'),
-    heroHue: $('#hero-hue'),
+    palettePreview: $('#palette-preview'),
+    posterDeck: $('#poster-deck'),
+    previewHex: $('#preview-hex'),
+    previewStage: $('#preview-stage'),
+    saveCurrent: $('#save-current'),
+    collectionSave: $('#collection-save'),
+    collectionClear: $('#collection-clear'),
+    collectionCount: $('#collection-count'),
+    savedGrid: $('#saved-grid'),
+    collectionEmpty: $('#collection-empty'),
+    favCountHeader: $('#fav-count-header'),
+    favCountMobile: $('#fav-count-mobile'),
+    moodEntry: $('#mood-entry'),
+    moodOverlay: $('#mood-overlay'),
+    moodGroups: $('#mood-keyword-groups'),
+    moodSelectedCount: $('#mood-selected-count'),
+    moodCustomInput: $('#mood-custom-input'),
+    moodCustomAdd: $('#mood-custom-add'),
+    moodClear: $('#mood-clear'),
+    moodGenerate: $('#mood-generate'),
+    moodName: $('#mood-name'),
+    moodDescription: $('#mood-description'),
+    moodSwatches: $('#mood-swatches'),
+    moodResultTags: $('#mood-result-tags'),
+    moodRegenerate: $('#mood-regenerate'),
+    moodSave: $('#mood-save'),
+    moodApply: $('#mood-apply'),
     toast: $('#toast'),
     toastText: $('#toast-text'),
     toastDot: $('#toast-dot'),
@@ -2019,6 +2432,7 @@
   let hsvOpen = false;
   let hsvLastFocus = null;
   let hsvCloseTimer = 0;
+  let themeSwitchTimer = 0;
   const hsv = { h: 20, s: 0.8, v: 1 };
 
   /* ============================================================
@@ -2029,46 +2443,187 @@
   }
 
   function paletteCardHTML(palette, index) {
+    const typeLabels = {
+      mono: '单色搭配',
+      harmony: '配色关系',
+      harmonize: '和谐优化',
+      gradient: '渐变配色',
+      cinematic: '电影级配色'
+    };
+    const typeLabel = typeLabels[palette.group] || '配色方案';
+    const lchList = palette.colors.map((color) => hexToOklch(color.hex));
+    const hues = lchList.filter((color) => color.c > 0.02).map((color) => color.h);
+    const hueText = hues.length
+      ? `${Math.round(Math.min(...hues))}°–${Math.round(Math.max(...hues))}°`
+      : '中性色';
+    const avgL = lchList.reduce((sum, color) => sum + color.l, 0) / Math.max(lchList.length, 1);
+    const avgC = lchList.reduce((sum, color) => sum + color.c, 0) / Math.max(lchList.length, 1);
+
+    const colors = palette.colors.map(color => color.hex.toUpperCase());
+    const [darkest] = colors;
+    const lightest = colors.at(-1);
+    const contrastOptions = selected => colors.map(hex =>
+      `<option value="${hex}"${hex === selected ? ' selected' : ''}>${hex}</option>`
+    ).join('');
+    const ratio = contrastRatio(darkest, lightest);
     const swatches = palette.colors
       .map((c) => {
         const hex = c.hex.toUpperCase();
-        return `<button class="swatch" type="button" style="--swatch:${c.hex};--ink:${inkFor(c.hex)}" data-hex="${hex}" aria-label="复制颜色 ${hex} ${c.name}">
-          <span class="swatch-name">${c.name}</span>
-          <span class="swatch-hex">${hex}</span>
+        const rgb = hexToRgb(c.hex);
+        const rgbText = `${Math.round(rgb.r * 255)} ${Math.round(rgb.g * 255)} ${Math.round(rgb.b * 255)}`;
+        return `<button class="swatch" type="button" style="--swatch:${c.hex};--ink:${inkFor(c.hex, '#000000')}" data-hex="${hex}" aria-label="复制 HEX ${hex} ${c.name}" title="复制 HEX ${hex} · RGB ${rgbText}">
+          <span class="prism-swatch-hex" aria-hidden="true">${hex}</span>
+          <span class="swatch-tooltip"><b>${hex}</b><small>RGB ${rgbText}</small><em>${c.name}</em></span>
         </button>`;
       })
       .join('');
 
-    return `<article class="palette-card tilt reveal" data-palette-id="${palette.id}" style="--d:${index % 6}">
-      <div class="card-top">
-        <div class="card-heading">
-          <div class="card-meta">
-            <span class="card-num">${String(index + 1).padStart(2, '0')}</span>
-            <span class="card-tag">${palette.tag}</span>
-          </div>
-          <h3 class="card-title">${palette.title}</h3>
-          <p class="card-sub">${palette.subtitle}</p>
+    const colorRows = palette.colors
+      .map((color) => {
+        const hex = color.hex.toUpperCase();
+        const rgb = hexToRgb(color.hex);
+        const lch = hexToOklch(color.hex);
+        const rgbText = `${Math.round(rgb.r * 255)}, ${Math.round(rgb.g * 255)}, ${Math.round(rgb.b * 255)}`;
+        return `<button class="palette-color-row js-copy-color" type="button" data-hex="${hex}" aria-label="复制 HEX ${hex}" title="复制 HEX ${hex}">
+          <i class="palette-color-chip" style="--c:${color.hex}"></i>
+          <span class="palette-color-name"><strong>${color.name}</strong><code>${hex}</code></span>
+          <span class="palette-color-values"><span>RGB ${rgbText}</span><span>OKLCH ${Math.round(lch.l * 100)} · ${lch.c.toFixed(3)} · ${Math.round(lch.h)}°</span></span>
+          <span class="palette-color-copy">复制 HEX</span>
+        </button>`;
+      })
+      .join('');
+
+    return `<article class="palette-card palette-card--compact reveal" data-palette-id="${palette.id}" data-palette-card style="--d:${index % 6}">
+      <div class="pc-head">
+        <div class="pc-title-row">
+          <h3 class="pc-title">${palette.title}</h3>
+          <span class="pc-type">${typeLabel}</span>
         </div>
-        <button class="icon-btn js-copy-palette" type="button" data-palette-id="${palette.id}" title="导出这组配色 PNG" aria-label="导出「${palette.title}」为 PNG 色卡">
-          ${ICON.image}
-        </button>
+        <div class="pc-actions">
+          <button class="prism-card-save" type="button" data-save-gallery="${palette.id}" aria-label="收藏当前配色 · ${palette.title}" title="收藏当前配色">收藏</button>
+          <button class="icon-btn js-copy-palette" type="button" data-palette-id="${palette.id}" title="导出 PNG 色板" aria-label="导出 PNG 色板 · ${palette.title}">
+            ${ICON.image}
+          </button>
+          <button class="pc-detail-toggle" type="button" aria-expanded="false" aria-controls="palette-detail-${palette.id}">
+            <span class="pc-detail-label">详情</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
+        </div>
       </div>
-      <div class="swatches">${swatches}</div>
-      <div class="card-footer">
+      <p class="pc-subline">${palette.subtitle}</p>
+      <div class="prism-gallery-display">
+        <div class="swatches">${swatches}</div>
+        <figure class="prism-card-example" role="img" aria-label="应用缩略图，${darkest} 为文字，${lightest} 为背景" style="--example-paper:${lightest};--example-type:${darkest};--example-mark:${colors[2]};--example-reflect:${colors[3]}">
+          <span>色彩<br>样本</span><i aria-hidden="true"></i>
+        </figure>
+      </div>
+      <div class="pc-meta">
         <span>${palette.footerLeft}</span>
-        <span>${palette.footerRight}</span>
+        <span>${palette.colors.length} 色</span>
+      </div>
+      <div class="palette-detail" id="palette-detail-${palette.id}" hidden>
+        <div class="palette-detail-head">
+          <p>${palette.subtitle}</p>
+          <span>${palette.colors.length} 色 · ${hueText}</span>
+        </div>
+        <div class="palette-color-list">${colorRows}</div>
+        <div class="palette-detail-metrics" role="group" aria-label="OKLCH 色彩指标">
+          <span>平均明度（L × 100） <b>${Math.round(avgL * 100)}</b></span>
+          <span>平均彩度（C） <b>${avgC.toFixed(3)}</b></span>
+          <span>色相范围 <b>${hueText}</b></span>
+        </div>
+        <div class="prism-contrast" data-gallery-contrast>
+          <strong>文字对比度</strong>
+          <label>文字色 <select data-contrast-ink>${contrastOptions(darkest)}</select></label>
+          <label>背景色 <select data-contrast-paper>${contrastOptions(lightest)}</select></label>
+          <output aria-live="polite">${ratio.toFixed(2)}:1 · ${ratio >= 4.5 ? '达到' : '低于'}普通文字 AA</output>
+        </div>
       </div>
     </article>`;
   }
 
-  function cinematicMatchHTML(palette, index) {
+  function cinemaSceneMarkup(value) {
+    const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+    return String(value ?? '').replace(/[&<>"']/g, (char) => entities[char]);
+  }
+
+  /**
+   * Optional film.sceneImage fields: sceneId, imagePath, imageSource, imageCredit,
+   * imageLicense, permissionEvidence and displayStatus. Register approved assets
+   * on the matching scene only; keep research files outside the public site.
+   */
+  function approvedCinemaSceneImage(film) {
+    const image = film.sceneImage;
+    if (!image || image.displayStatus !== 'approved' || !film.sceneId || image.sceneId !== film.sceneId ||
+        typeof image.imagePath !== 'string' || !image.imagePath.trim() ||
+        typeof image.permissionEvidence !== 'string' || !image.permissionEvidence.trim()) return null;
+
+    try {
+      const url = new URL(image.imagePath, document.baseURI);
+      if (!['https:', 'http:'].includes(url.protocol) ||
+          (url.protocol === 'http:' && url.origin !== location.origin) || url.username || url.password) return null;
+      return { url: url.href, credit: image.imageCredit, license: image.imageLicense };
+    } catch {
+      return null;
+    }
+  }
+
+  function cinematicMatchHTML(palette) {
     const film = palette.film;
     const match = palette.match;
     const mappings = match.mappings || [];
     const anchorMapping = mappings.find((mapping) => mapping.anchor) || mappings[0];
-    const anchorHex = (anchorMapping && anchorMapping.userHex) || palette.anchorHex;
     const anchorDistance = anchorMapping ? anchorMapping.distance : palette.primaryDistance;
     const preservedCount = mappings.length;
+
+    const inputHexes = (match.users || []).map((value) => String(value).toUpperCase());
+    const NEAR_DELTA = 10;
+    const cinemaDE = (inputHex, filmHex) => {
+      if (!inputHex || !filmHex || !window.ChromaCinema || !window.ChromaCinema.deltaE2000) return null;
+      try {
+        return window.ChromaCinema.deltaE2000(
+          window.ChromaCinema.hexToLab(inputHex),
+          window.ChromaCinema.hexToLab(filmHex)
+        );
+      } catch (err) {
+        return null;
+      }
+    };
+
+    // 只有"未被替换"的槽位才算电影原色；assigned 按输入项索引取 evaluateFilm 的分配结果
+    const replacedSlots = new Set();
+    palette.colors.forEach((color, index) => {
+      if (color.isUser) replacedSlots.add(index);
+    });
+    const deTable = palette.colors.map((color, index) =>
+      replacedSlots.has(index)
+        ? inputHexes.map(() => null)
+        : inputHexes.map((input) => cinemaDE(input, color.originalHex))
+    );
+    const closestIndex = inputHexes.map((input, u) => {
+      let best = -1;
+      let bestValue = Infinity;
+      deTable.forEach((row, index) => {
+        if (replacedSlots.has(index)) return;
+        const value = row[u];
+        if (value !== null && value < bestValue) {
+          bestValue = value;
+          best = index;
+        }
+      });
+      return best;
+    });
+    // 按输入项索引取槽位，重复颜色也不会互相顶替
+    const assignedSlot = inputHexes.map((input, u) => {
+      const mappings = match.mappings || [];
+      let mapping = mappings.find((item) => item.userIndex === u);
+      if (!mapping) {
+        const key = String(input).toUpperCase();
+        const matches = mappings.filter((item) => String(item.userHex).toUpperCase() === key);
+        mapping = matches[u === 0 ? 0 : Math.min(u - 1, matches.length - 1)];
+      }
+      return mapping ? mapping.index : -1;
+    });
 
     const swatches = palette.colors
       .map((color, swatchIndex) => {
@@ -2077,37 +2632,77 @@
         const isKept = color.isUser && !isAnchor;
         const role = isAnchor ? '锚点' : color.name;
         const original = color.originalHex && color.originalHex !== hex ? `电影原色 ${color.originalHex}` : '';
-        return `<button class="cinema-swatch js-copy-color ${isAnchor ? 'is-anchor' : ''} ${isKept ? 'is-kept' : ''}"
-          type="button" style="--c:${hex};--ink:${inkFor(hex)}" data-hex="${hex}"
-          aria-label="复制 ${hex}${isAnchor ? '，锚点色，原样保留' : ''}"
-          title="复制 ${hex}${original ? ` · ${original} 已替换为输入色` : ''}">
-          <span class="cinema-swatch-top">
-            <span class="cinema-swatch-index">${String(swatchIndex + 1).padStart(2, '0')}</span>
-            ${isAnchor ? '<span class="cinema-swatch-badge">锚点</span>' : isKept ? '<span class="cinema-swatch-badge is-soft">你的颜色</span>' : ''}
-          </span>
+        const row = deTable[swatchIndex] || [];
+        const isReplaced = Boolean(color.isUser);
+        const assignedU = assignedSlot.indexOf(swatchIndex);
+        const inputClasses =
+          (assignedU >= 0 ? ` is-assigned-${assignedU}` : '') +
+          (isReplaced
+            ? ''
+            : row
+                .map((value, u) => {
+                  if (value === null) return '';
+                  if (value <= NEAR_DELTA) return ` is-near-${u}`;
+                  return closestIndex[u] === swatchIndex ? ` is-closest-${u}` : '';
+                })
+                .join(''));
+        const deSpans = isReplaced
+          ? ''
+          : row
+              .map((value, u) => (value === null ? '' : `<span class="cinema-swatch-de is-${u}">ΔE ${value.toFixed(1)}</span>`))
+              .join('');
+        const detail = row
+          .map((value, u) => {
+            if (value === null) return '';
+            return `输入${u + 1} ${inputHexes[u]} ↔ 电影 ${String(color.originalHex).toUpperCase()} · ΔE ${value.toFixed(1)}`;
+          })
+          .filter(Boolean)
+          .join(' | ');
+        const title = `复制 HEX ${hex}${original ? ` · ${original} 已替换为输入色` : ''}${detail ? ` · ${detail}` : ''}`;
+        return `<button class="cinema-swatch js-copy-color ${isAnchor ? 'is-anchor' : ''} ${isKept ? 'is-kept' : ''}${inputClasses}"
+          type="button" style="--c:${hex};--ink:${inkFor(hex)}" data-hex="${hex}" data-original="${String(color.originalHex).toUpperCase()}"
+          aria-label="复制 HEX ${hex}${isAnchor ? '，锚点色，原样保留' : ''}"
+          title="${title}">
+          ${isAnchor || isKept ? '<span class="cinema-swatch-top"><span class="cinema-swatch-badge is-soft">原样保留</span></span>' : ''}
           <span class="cinema-swatch-name">${role}</span>
           <span class="cinema-swatch-hex">${hex}</span>
+          ${deSpans}
           ${isAnchor || isKept ? '<span class="cinema-ring" aria-hidden="true"></span>' : ''}
+          <span class="cinema-swatch-mark" aria-hidden="true"></span>
         </button>`;
       })
       .join('');
 
-    return `<section class="cinema-film" data-palette-id="${palette.id}">
+    const sceneImage = approvedCinemaSceneImage(film);
+    const sceneLabel = cinemaSceneMarkup([film.titleZh || film.titleEn, film.scene].filter(Boolean).join(' · '));
+    const sceneMedia = sceneImage ? `<button class="cinema-scene-image" type="button"
+        aria-haspopup="dialog" aria-controls="cinema-scene-preview" aria-label="放大查看场景 · ${sceneLabel}"
+        data-scene-label="${sceneLabel}" data-image-credit="${cinemaSceneMarkup(sceneImage.credit)}"
+        data-image-license="${cinemaSceneMarkup(sceneImage.license)}">
+        <img src="${cinemaSceneMarkup(sceneImage.url)}" alt="" width="960" height="540" loading="lazy" decoding="async">
+        <span aria-hidden="true">放大查看</span>
+      </button>` : '';
+    const sceneDescription = film.sceneDescription
+      ? `<p class="cinema-scene-description">${cinemaSceneMarkup(film.sceneDescription)}</p>` : '';
+
+    return `<section class="cinema-film" data-palette-id="${palette.id}" data-scene-id="${cinemaSceneMarkup(film.sceneId)}">
+      ${sceneMedia}
       <div class="cinema-film-head">
         <div class="cinema-film-title">
-          <p class="eyebrow">MATCH 0${index + 1} / CIEDE2000</p>
-          <h3>${film.titleZh}<span>${film.titleEn}</span></h3>
-          <p>${film.year} · ${film.scene}</p>
+          <h3>${cinemaSceneMarkup(film.titleZh || film.titleEn)}${film.titleEn && film.titleZh && film.titleEn.trim() !== film.titleZh.trim() ? `<span>${cinemaSceneMarkup(film.titleEn)}</span>` : ''}</h3>
+          <p class="cinema-scene-name">${cinemaSceneMarkup(film.year)} · ${cinemaSceneMarkup(film.scene)}</p>
+          ${sceneDescription}
         </div>
         <div class="cinema-match-meta">
           <div class="cinema-de">
             <span>锚点匹配</span>
             <strong>ΔE ${anchorDistance.toFixed(1)}</strong>
-            <small>CIEDE2000</small>
           </div>
+          <button class="btn btn-ghost btn-sm" type="button" data-save-cinema="${palette.id}"
+            aria-label="收藏电影配色 · ${cinemaSceneMarkup(film.titleZh || film.titleEn)}">收藏</button>
           <button class="btn btn-ghost btn-sm js-copy-cinema" type="button"
-            data-palette-id="${palette.id}" title="导出这组电影配色 PNG" aria-label="导出这组电影配色为 PNG 色卡">
-            ${ICON.image} 导出 PNG
+            data-palette-id="${palette.id}" title="导出 PNG 色板" aria-label="导出 PNG 色板 · ${film.titleZh}">
+            ${ICON.image} 导出 PNG 色板
           </button>
         </div>
       </div>
@@ -2115,10 +2710,124 @@
       <div class="cinema-swatches">${swatches}</div>
 
       <div class="cinema-film-foot">
-        <span>${preservedCount} 个输入色已原样保留 · 锚点 ${anchorHex}</span>
-        <span>FILM DATA / 180 PALETTES</span>
+        <span>原样保留 ${preservedCount} 个输入色</span>
       </div>
     </section>`;
+  }
+
+  function initCinemaScenePreview() {
+    const section = $('#cinematic');
+    const dialog = $('#cinema-scene-preview');
+    if (!section || !dialog) return;
+    const root = document.documentElement;
+    const heading = $('#cinema-preview-title');
+    const status = $('#cinema-preview-status');
+    const credit = $('#cinema-preview-credit');
+    let activePreview;
+
+    section.addEventListener('click', (event) => {
+      const button = event.target.closest('.cinema-scene-image');
+      if (!button || activePreview || dialog.open) return;
+
+      // Each opening owns its image request, so late events cannot update a new preview.
+      const picture = new Image();
+      picture.className = 'cinema-preview-image';
+      picture.alt = button.dataset.sceneLabel;
+      const preview = {
+        button,
+        card: button.closest('.cinema-film'),
+        picture,
+        scrollX: window.scrollX,
+        scrollY: window.scrollY
+      };
+      activePreview = preview;
+      heading.textContent = button.dataset.sceneLabel;
+      status.dataset.state = 'loading';
+      status.textContent = '正在加载场景图片…';
+      status.hidden = false;
+      credit.textContent = [button.dataset.imageCredit, button.dataset.imageLicense].filter(Boolean).join(' · ');
+      credit.hidden = !credit.textContent;
+
+      const hasScrollbar = root.scrollHeight > root.clientHeight && window.innerWidth > root.clientWidth;
+      dialog.showModal();
+      dialog.scrollTop = 0;
+      root.classList.toggle('cinema-preview-scrollbar', hasScrollbar);
+      root.classList.add('cinema-preview-locked');
+
+      picture.onload = () => {
+        if (activePreview !== preview || !dialog.open) return;
+        status.before(picture);
+        status.hidden = true;
+        status.textContent = '';
+        delete status.dataset.state;
+      };
+      picture.onerror = () => {
+        if (activePreview !== preview || !dialog.open) return;
+        picture.remove();
+        status.dataset.state = 'error';
+        status.textContent = '场景图片加载失败';
+        status.hidden = false;
+      };
+      picture.src = $('img', button).src;
+    });
+    section.addEventListener('error', (event) => {
+      event.target.closest('.cinema-scene-image')?.remove();
+    }, true);
+    dialog.addEventListener('click', (event) => {
+      if (event.target !== dialog) return;
+      const bounds = dialog.getBoundingClientRect();
+      if (event.clientX < bounds.left || event.clientX > bounds.right ||
+          event.clientY < bounds.top || event.clientY > bounds.bottom) dialog.close();
+    });
+    dialog.addEventListener('close', () => {
+      if (!activePreview) return;
+      const { button, card, picture, scrollX, scrollY } = activePreview;
+      activePreview = null;
+      picture.onload = null;
+      picture.onerror = null;
+      picture.remove();
+      status.hidden = true;
+      status.textContent = '';
+      delete status.dataset.state;
+      root.classList.remove('cinema-preview-locked', 'cinema-preview-scrollbar');
+
+      if (button.isConnected) button.focus({ preventScroll: true });
+      if (document.activeElement !== button) {
+        card?.querySelector('.js-copy-cinema')?.focus({ preventScroll: true });
+        if (!card?.contains(document.activeElement)) $('#cinematic-title').focus({ preventScroll: true });
+      }
+      window.scrollTo({ left: scrollX, top: scrollY, behavior: 'instant' });
+    });
+  }
+
+  // 点击输入色 → 高亮电影色板中与它接近的代表色；再次点击取消。
+  // 只切换容器上的 class，不重算任何匹配数据。
+  function initCinemaFocus() {
+    document.addEventListener('click', (event) => {
+      // 点击卡片空白处 = 标记当前这一组，再点取消
+      const film = event.target.closest('.cinema-film');
+      if (film && !event.target.closest('button, a')) {
+        const already = film.classList.contains('is-selected');
+        const container = film.closest('.cinema-matches');
+        if (container) {
+          container.querySelectorAll('.cinema-film.is-selected').forEach((node) => node.classList.remove('is-selected'));
+        }
+        if (!already) film.classList.add('is-selected');
+        return;
+      }
+      const chip = event.target.closest('.cinema-user[data-cinema-input]');
+      if (!chip) return;
+      const panel = chip.closest('.cinema-panel');
+      if (!panel) return;
+      const index = Number(chip.dataset.cinemaInput);
+      if (!Number.isFinite(index) || index < 0) return;
+      const focusClass = `is-focus-${index}`;
+      const active = panel.classList.contains(focusClass);
+      Array.from(panel.classList)
+        .filter((name) => name.indexOf('is-focus-') === 0)
+        .forEach((name) => panel.classList.remove(name));
+      if (!active) panel.classList.add(focusClass);
+    }, true);
   }
 
   function cinematicHTML(palettes, inputHexes) {
@@ -2129,42 +2838,46 @@
       .map((hex) => String(hex).toUpperCase());
     const overflowNote =
       users.length > 5
-        ? `<span class="cinema-note-warn">输入色超过 5 个，电影色板最多保留前 5 个不同色格。</span>`
+        ? `<span class="cinema-note-warn">每组电影色板最多原样保留 5 个输入色。</span>`
         : '';
 
     const userChips = users
       .map((hex, index) => {
         const isAnchor = index === 0;
         return `<button class="cinema-user js-copy-color ${isAnchor ? 'is-anchor' : ''}" type="button"
-          style="--c:${hex};--ink:${inkFor(hex)}" data-hex="${hex}"
-          aria-label="复制输入颜色 ${hex}${isAnchor ? '，锚点' : ''}" title="复制 ${hex}">
-          <span class="cinema-user-tag">${isAnchor ? 'ANCHOR / 锚点' : `INPUT / 0${index + 1}`}</span>
+          style="--c:${hex};--ink:${inkFor(hex)}" data-hex="${hex}" data-cinema-input="${index}"
+          aria-label="复制 HEX ${hex} · 输入色${isAnchor ? '，锚点' : ''}；点击可高亮电影色板中接近它的颜色" title="点击高亮 / 再次点击取消 · 复制 HEX ${hex}">
+          <span class="cinema-user-tag">${isAnchor ? '锚点色' : '辅助色'}</span>
           <strong>${hex}</strong>
-          <span class="cinema-user-note">${isAnchor ? '原样保留' : '参与匹配'}</span>
+          ${isAnchor ? '<span class="cinema-user-note">原样保留</span>' : ''}
           ${isAnchor ? '<span class="cinema-user-ring" aria-hidden="true"></span>' : ''}
         </button>`;
       })
       .join('');
 
-    const cards = matches.map((palette, index) => cinematicMatchHTML(palette, index)).join('');
+    const cards = matches.map(cinematicMatchHTML).join('');
+    const hasAux = users.length > 1;
+    const filterNote = hasAux && matches.length > 0 && matches.length <= 2
+      ? `<p class="cinema-filter-note">当前辅助色筛选后，仅找到 ${matches.length} 组符合条件的电影配色。</p>`
+      : '';
+    // 注意：相对筛选永远保留最优那条，所以辅助色不可能把结果筛到 0。
+    // 空结果只可能来自锚点本身 ΔE > 12，文案不能归因给辅助色。
     const empty = `<div class="cinema-empty">
-      <p class="eyebrow">NO CLOSE MATCH</p>
       <h3>没有足够接近的电影色板</h3>
-      <p>锚点色与已收录的 ${window.ChromaCinema ? window.ChromaCinema.FILMS.length : 0} 部电影色板都超过 ΔE2000 12，先不显示不准确的电影配色。</p>
+      <p>当前锚点色与库内色板的色差均超过匹配上限。</p>
     </div>`;
 
     return `<article class="cinema-panel tilt reveal" style="--d:0">
       <div class="cinema-top">
         <div class="cinema-top-head">
           <div>
-            <p class="eyebrow">YOUR COLORS / 锚点色</p>
             <h3>你的输入色</h3>
           </div>
-          <span class="cinema-count">${users.length} COLOR${users.length > 1 ? 'S' : ''}${matches.length ? ` · ${matches.length} MATCH${matches.length > 1 ? 'ES' : ''}` : ''}</span>
         </div>
         <div class="cinema-user-row">${userChips}</div>
-        <p class="cinema-top-note">第一个颜色是锚点，输出的电影配色中会原样保留；最多展示 3 组锚点 ΔE2000 ≤ 12 的最接近色板。${overflowNote}</p>
+        ${overflowNote ? `<p class="cinema-top-note">${overflowNote}</p>` : ''}
       </div>
+      ${filterNote}
       ${matches.length ? `<div class="cinema-matches">${cards}</div>` : empty}
     </article>`;
   }
@@ -2175,7 +2888,7 @@
         const swatches = palette.colors
           .map((color) => {
             const hex = color.hex.toUpperCase();
-            return `<button class="branch-swatch js-copy-color" type="button" style="--swatch:${color.hex};--ink:${inkFor(color.hex)}" data-hex="${hex}" aria-label="复制颜色 ${hex} ${color.name}" title="复制 ${hex}">
+            return `<button class="branch-swatch js-copy-color" type="button" style="--swatch:${color.hex};--ink:${inkFor(color.hex)}" data-hex="${hex}" aria-label="复制 HEX ${hex} ${color.name}" title="复制 HEX ${hex}">
               <span class="branch-swatch-name">${color.name}</span>
               <span class="branch-swatch-hex">${hex}</span>
             </button>`;
@@ -2189,7 +2902,7 @@
                 <strong>${palette.title.replace('邻近 · ', '')}</strong>
                 <span>${palette.tag.replace('ANALOG / ', '')} · ${palette.footerLeft}</span>
               </div>
-              <button class="icon-btn js-copy-palette" type="button" data-palette-id="${palette.id}" title="导出这组邻近色 PNG" aria-label="导出「${palette.title}」为 PNG 色卡">
+              <button class="icon-btn js-copy-palette" type="button" data-palette-id="${palette.id}" title="导出 PNG 色板" aria-label="导出 PNG 色板 · ${palette.title}">
                 ${ICON.image}
               </button>
             </div>
@@ -2276,7 +2989,7 @@
     const swatches = theme.preview
       .map(
         (hex) =>
-          `<button class="mock-swatch js-copy-color" type="button" style="--c:${hex}" data-hex="${hex.toUpperCase()}" aria-label="复制颜色 ${hex.toUpperCase()}" title="复制 ${hex.toUpperCase()}"></button>`
+          `<button class="mock-swatch js-copy-color" type="button" style="--c:${hex}" data-hex="${hex.toUpperCase()}" aria-label="复制 HEX ${hex.toUpperCase()}" title="复制 HEX ${hex.toUpperCase()}"></button>`
       )
       .join('');
     const bars = [42, 66, 50, 84, 60, 92];
@@ -2333,7 +3046,7 @@
         ${theme.tokens
           .map(
             (token) =>
-              `<button class="token js-copy-color" type="button" data-hex="${token.hex.toUpperCase()}" title="复制 ${token.hex.toUpperCase()}"><i style="--c:${token.hex}"></i>${token.label}<b>${token.hex.toUpperCase()}</b></button>`
+              `<button class="token js-copy-color" type="button" data-hex="${token.hex.toUpperCase()}" title="复制 HEX ${token.hex.toUpperCase()}"><i style="--c:${token.hex}"></i>${token.label}<b>${token.hex.toUpperCase()}</b></button>`
           )
           .join('')}
       </div>
@@ -2346,95 +3059,381 @@
     </article>`;
   }
 
-  function harmonizeCardHTML(palette, index) {
-    const beforeChips = state.colors
-      .map(
-        (hex) =>
-          `<button class="h-chip js-copy-color" type="button" style="--c:${hex}" data-hex="${hex.toUpperCase()}" aria-label="复制原始颜色 ${hex.toUpperCase()}" title="复制 ${hex.toUpperCase()}"></button>`
-      )
-      .join('');
-    const afterChips = palette.colors
-      .map((color) => {
-        const hex = color.hex.toUpperCase();
-        return `<button class="h-swatch js-copy-color" type="button" style="--swatch:${color.hex};--ink:${inkFor(color.hex)}" data-hex="${hex}" aria-label="复制优化颜色 ${hex} ${color.name}">
-          <span class="h-swatch-name">${color.name}</span>
-          <span class="h-swatch-hex">${hex}</span>
-        </button>`;
-      })
-      .join('');
-
-    const scoreBlock = palette.single
-      ? `<div class="h-score h-score--single"><span class="h-score-cap">SINGLE</span><strong>单色扩展</strong></div>`
-      : `<div class="h-score">
-          <span class="h-score-cap">协调度</span>
-          <div class="h-score-line"><b>${palette.scoreBefore}</b><span>→</span><strong>${palette.scoreAfter}</strong></div>
-          <span class="h-score-delta">+${palette.scoreAfter - palette.scoreBefore}</span>
-        </div>`;
-
-    return `<article class="harmonize-card tilt reveal${palette.colors.length > 5 ? ' is-dense' : ''}" data-harmonized-id="${palette.id}" style="--d:${index}">
-      <div class="harmonize-head">
-        <div class="card-heading">
-          <div class="card-meta">
-            <span class="card-num">${String(index + 1).padStart(2, '0')}</span>
-            <span class="card-tag">${palette.tag}</span>
-          </div>
-          <h3 class="card-title">${palette.title}</h3>
-          <p class="card-sub">${palette.subtitle}</p>
-        </div>
-        <div class="harmonize-head-right">
-          ${scoreBlock}
-          <button class="icon-btn js-copy-palette" type="button" data-palette-id="${palette.id}" title="导出这组优化配色 PNG" aria-label="导出「${palette.title}」为 PNG 色卡">
-            ${ICON.image}
-          </button>
-        </div>
+  function harmonyWheelHTML(original, optimized) {
+    const dot = (color, kind) => {
+      const lch = hexToOklch(color.hex);
+      const radius = lch.c < 0.015 ? 9 : 24 + Math.min(18, lch.c * 95);
+      const label = kind === 'original' ? '原始' : '优化';
+      return `<i class="hl-wheel-dot is-${kind}" style="--h:${lch.h};--r:${radius};--c:${color.hex}" title="${label} ${color.hex.toUpperCase()} · H ${Math.round(lch.h)}°"></i>`;
+    };
+    return `<div class="hl-wheel-wrap">
+      <div class="hl-wheel" aria-hidden="true">
+        <span class="hl-wheel-ring"></span>
+        <span class="hl-wheel-inner"></span>
+        ${original.map((color) => dot(color, 'original')).join('')}
+        ${optimized.map((color) => dot(color, 'optimized')).join('')}
+        <span class="hl-wheel-center">0°</span>
+        <span class="hl-wheel-axis" aria-hidden="true"></span>
       </div>
-
-      <div class="h-compare">
-        <div class="h-row h-row--before">
-          <span class="h-row-label">原始</span>
-          <div class="h-strip h-strip--before">${beforeChips}</div>
-        </div>
-        <div class="h-row h-row--after">
-          <span class="h-row-label">优化</span>
-          <div class="h-strip h-strip--after">${afterChips}</div>
-        </div>
-      </div>
-
-      <div class="harmonize-foot">
-        <span class="h-metric">${palette.metric}</span>
-        <button class="btn btn-sm btn-apply-optimized js-apply-harmonized" type="button" data-harmonized-id="${palette.id}">
-          应用优化配色 ${ICON.arrow}
-        </button>
-      </div>
-    </article>`;
+      <div class="hl-wheel-legend"><span><i class="is-original"></i>原始</span><span><i class="is-optimized"></i>优化</span></div>
+    </div>`;
   }
 
-  function applicationCardHTML(app, index) {
-    const tags = app.tags.slice(0, 3);
-    const strip = app.hexes
-      .map((hex) => `<i style="--c:${hex}" title="${hex.toUpperCase()}"></i>`)
-      .join('');
-    return `<article class="scene-card tilt reveal" style="--d:${index};--scene:${app.dominant}" data-scene-id="${app.id}">
-      <div class="scene-top">
-        <span class="scene-icon">${SCENE_ICONS[app.icon] || SCENE_ICONS.tech}</span>
-        <div class="scene-score">
-          <span class="scene-score-num"><b>${app.score}</b><em>%</em></span>
-          <span class="scene-score-cap">MATCH</span>
+  function harmonyInterpolateHex(fromHex, toHex, t) {
+    if (t <= 0) return fromHex;
+    if (t >= 1) return toHex;
+    const from = hexToOklch(fromHex);
+    const to = hexToOklch(toHex);
+    return oklchToHex(
+      from.l + (to.l - from.l) * t,
+      from.c + (to.c - from.c) * t,
+      mixHue(from.h, to.h, t)
+    );
+  }
+
+  function harmonyEvolutionChips(original, optimized, t = 1) {
+    return optimized.map((color, index) => {
+      const source = original[index % Math.max(original.length, 1)] || original[0];
+      const hex = harmonyInterpolateHex(source.hex, color.hex, t).toUpperCase();
+      return `<button class="hl-evo-chip js-copy-color" type="button" style="--c:${hex}" data-hex="${hex}" title="复制 HEX ${hex}" aria-label="复制 HEX ${hex}"></button>`;
+    }).join('');
+  }
+
+  function updateHarmonyProgress(value) {
+    const next = clamp(Number(value) || 0, 0, 100);
+    state.harmonyProgress = next;
+    const data = state.harmonyProgressData;
+    if (!data) return;
+    const strip = $('#harmony-evolution-strip');
+    if (strip) strip.innerHTML = harmonyEvolutionChips(data.original, data.optimized, next / 100);
+    const valueEl = $('#harmony-progress-value');
+    if (valueEl) valueEl.textContent = `${Math.round(next)}%`;
+    const range = $('#harmony-range');
+    if (range && Number(range.value) !== Math.round(next)) range.value = String(Math.round(next));
+  }
+
+  function animateHarmonyEvolution() {
+    if (reducedMotion) {
+      updateHarmonyProgress(100);
+      return;
+    }
+    const token = (state.harmonyAnimToken || 0) + 1;
+    state.harmonyAnimToken = token;
+    const start = performance.now();
+    const duration = 620;
+    const tick = (now) => {
+      if (state.harmonyAnimToken !== token) return;
+      const raw = clamp((now - start) / duration, 0, 1);
+      const eased = 1 - (1 - raw) ** 3;
+      updateHarmonyProgress(eased * 100);
+      if (raw < 1) requestAnimationFrame(tick);
+    };
+    updateHarmonyProgress(0);
+    requestAnimationFrame(tick);
+  }
+
+  function harmonyLabHTML(lab) {
+    if (!lab || !lab.directions || !lab.directions.length) return '';
+    const direction = lab.directions.find((item) => item.id === state.harmonyDirection) || lab.directions[0];
+    const intensity = HARMONY_INTENSITIES.find((item) => item.id === state.harmonyIntensity) || HARMONY_INTENSITIES[1];
+    const variant = direction.variants[intensity.id];
+    const metrics = variant.metrics;
+    const locked = new Set(lab.lockedIndices || []);
+    state.harmonyProgressData = {
+      original: lab.original.map((color) => ({ hex: color.hex })),
+      optimized: variant.colors.map((color) => ({ hex: color.hex }))
+    };
+    state.harmonyProgress = 100;
+
+    const originalChips = lab.original.map((color, index) => {
+      const isLocked = index === 0 || locked.has(index);
+      return `<div class="hl-origin-item${isLocked ? ' is-locked' : ''}">
+        <button class="hl-origin-chip js-copy-color" type="button" style="--c:${color.hex}" data-hex="${color.hex.toUpperCase()}" title="复制 HEX ${color.hex.toUpperCase()}" aria-label="复制 HEX ${color.hex.toUpperCase()} · 原始色"><span>${color.hex.toUpperCase()}</span></button>
+        <button class="hl-lock-btn${isLocked ? ' is-locked' : ''}" type="button" data-harmony-lock="${index}" aria-pressed="${isLocked}" ${index === 0 ? 'disabled' : ''} title="${index === 0 ? '主色锚点，始终保留' : isLocked ? '解锁这个颜色' : '锁定这个颜色'}">
+          ${isLocked ? '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>' : '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 7-2.6"/></svg>'}
+        </button>
+      </div>`;
+    }).join('');
+
+    const optimizedChips = variant.colors.map((color) => {
+      const hex = color.hex.toUpperCase();
+      return `<button class="hl-result-chip js-copy-color" type="button" style="--c:${color.hex};--ink:${inkFor(color.hex)}" data-hex="${hex}" title="复制 HEX ${hex} · ${color.name}" aria-label="复制 HEX ${hex} · 优化色 ${color.name}">
+        <span>${hex}</span>
+      </button>`;
+    }).join('');
+
+    const signed = (value) => {
+      const n = value * 100;
+      if (Math.abs(n) < 0.05) return '0.0';
+      return `${n > 0 ? '+' : ''}${n.toFixed(1)}`;
+    };
+    const metricItems = [
+      ['平均色相偏移', `${metrics.hueShift.toFixed(1)}°`, '配对颜色之间最短圆周色相距离的绝对值平均。'],
+      ['平均明度变化（ΔL × 100）', signed(metrics.dL)],
+      ['平均彩度变化（ΔC × 100）', signed(metrics.dC)],
+      ['明暗对比度变化', metrics.contrastAfter > 1 ? `${metrics.contrastBefore.toFixed(1)} → ${metrics.contrastAfter.toFixed(1)}` : '单色扩展', '优化前后各自色板中，最亮与最暗颜色的相对亮度对比度变化。']
+    ];
+
+    return `<div class="harmony-lab">
+      <div class="hl-top">
+        <div class="hl-heading">
+          <h3>${direction.title}</h3>
+          <p>${direction.desc}</p>
         </div>
+        <div class="hl-top-right">
+          ${state.harmonyUndo ? `<div class="hl-undo"><span>已应用优化 · 原配色已保留</span><button type="button" data-harmony-undo>撤销优化</button></div>` : ''}
+          <div class="hl-intensity" role="group" aria-label="优化强度">
+            <span>强度</span>
+            ${HARMONY_INTENSITIES.map((item) => `<button type="button" data-harmony-intensity="${item.id}" class="${item.id === intensity.id ? 'is-active' : ''}" aria-pressed="${item.id === intensity.id}">${item.label}</button>`).join('')}
+          </div>
+        </div>
+      </div>
+
+      <div class="hl-tabs" role="tablist" aria-label="优化方向">
+        ${lab.directions.map((item, index) => `<button class="hl-tab${item.id === direction.id ? ' is-active' : ''}" type="button" role="tab" aria-selected="${item.id === direction.id}" data-harmony-direction="${item.id}">
+          <span class="hl-tab-index">0${index + 1}</span>
+          <strong>${item.title}</strong>
+          <small>${item.short}</small>
+        </button>`).join('')}
+      </div>
+
+      <div class="hl-work">
+        <div class="hl-main">
+          <div class="hl-style">
+            <div><span>生成风格</span><strong>${variant.styleName}</strong></div>
+            <p>${variant.note}</p>
+          </div>
+
+          <div class="hl-compare" style="--swatches:${Math.max(lab.original.length, variant.colors.length)}">
+            <div class="hl-compare-row">
+              <span class="hl-row-label">原始配色<span>${lab.original.length} 色</span></span>
+              <div class="hl-origin-strip">${originalChips}</div>
+            </div>
+            <div class="hl-compare-row">
+              <span class="hl-row-label">优化配色<span>${variant.colors.length} 色</span></span>
+              <div class="hl-result-strip">${optimizedChips}</div>
+            </div>
+          </div>
+
+          <div class="hl-evolution">
+            <div class="hl-evolution-head">
+              <span>优化进度预览</span>
+              <b id="harmony-progress-value">100%</b>
+            </div>
+            <div class="hl-evolution-strip" id="harmony-evolution-strip">${harmonyEvolutionChips(lab.original, variant.colors, 1)}</div>
+            <input class="hl-range" id="harmony-range" type="range" min="0" max="100" value="100" aria-label="优化进度对比">
+            <div class="hl-evolution-axis"><span>原始</span><span>优化结果</span></div>
+          </div>
+          <div class="hl-metrics">
+            ${metricItems.map(([label, value, detail], index) => {
+              const detailId = `harmony-metric-detail-${index}`;
+              return `<span${detail ? ` role="group" aria-label="${label}" aria-describedby="${detailId}" title="${detail}"` : ''}><small>${label}</small><b>${value}</b>${detail ? `<span class="sr-only" id="${detailId}">${detail}</span>` : ''}</span>`;
+            }).join('')}
+          </div>
+        </div>
+
+        <aside class="hl-side">
+          <div class="hl-side-block">
+            <div class="hl-side-label">OKLCH 色相轮</div>
+            ${harmonyWheelHTML(lab.original, variant.colors)}
+          </div>
+          <div class="hl-side-block hl-locks">
+            <div class="hl-side-label">主色锚点</div>
+            <p>主色始终保留。点击原始色卡上的锁，可固定其他颜色。</p>
+            <div class="hl-lock-status"><span>已锁定</span><b>${locked.size} / ${lab.original.length}</b></div>
+          </div>
+          <div class="hl-side-block hl-tip">
+            <span>计算说明</span>
+            <p>在 OKLCH 中调整色相、明度和彩度。颜色超出 sRGB 色域时降低彩度，使其可显示。强度决定调整幅度。</p>
+          </div>
+        </aside>
+      </div>
+      <footer class="hl-footer">
+        <div class="hl-actions">
+          <div class="hl-lock-hint"><i></i>主色始终保留${locked.size > 1 ? ` · 另有 ${locked.size - 1} 个颜色已锁定` : ''}</div>
+          <div class="hl-action-buttons">
+            <button class="icon-btn js-copy-palette" type="button" data-palette-id="${variant.palette.id}" title="导出 PNG 色板" aria-label="导出 PNG 色板 · ${variant.palette.title}">${ICON.image}</button>
+            <button class="hl-apply" type="button" data-harmony-apply="${variant.palette.id}">应用到配色台 ${ICON.arrow}</button>
+          </div>
+        </div>
+      </footer>
+    </div>`;
+  }
+
+  function registerHarmonyLab(lab) {
+    if (!lab) return;
+    lab.directions.forEach((direction) => {
+      Object.values(direction.variants).forEach((variant) => {
+        state.registry.set(variant.palette.id, variant.palette);
+        state.harmonized.set(variant.palette.id, variant.palette);
+      });
+    });
+  }
+
+  function renderHarmonySection(animate = false) {
+    if (!state.data || !state.data.harmonize) return;
+    const stage = gridEl('harmonize');
+    if (!stage) return;
+    stage.innerHTML = harmonyLabHTML(state.data.harmonize);
+    state.harmonyProgress = 100;
+    if (animate) {
+      requestAnimationFrame(() => animateHarmonyEvolution());
+    } else {
+      updateHarmonyProgress(100);
+    }
+  }
+
+  function refreshHarmonyLab() {
+    if (!state.data || !state.data.ctx) return;
+    const lab = buildHarmonyLab(state.data.ctx);
+    state.data.harmonize = lab;
+    registerHarmonyLab(lab);
+    renderHarmonySection(false);
+  }
+
+  function applyHarmonyOptimization(paletteId) {
+    const palette = state.registry.get(paletteId);
+    if (!palette) return;
+    if (!state.harmonyUndo) {
+      state.harmonyUndo = { colors: state.colors.slice(), locks: [...dockLocks] };
+    }
+    state.harmonyLocks = new Set();
+    replaceWorkbenchPalette(palette.colors.map((color) => color.hex));
+    renderChips();
+    generate();
+    toast(`已应用「${palette.title}」优化配色`, palette.colors[0] ? palette.colors[0].hex : undefined);
+    const section = document.getElementById('harmonize');
+    if (section) {
+      section.classList.add('is-applied-pulse');
+      window.setTimeout(() => section.classList.remove('is-applied-pulse'), 900);
+    }
+  }
+
+  function undoHarmonyOptimization() {
+    if (!state.harmonyUndo) return;
+    const snapshot = state.harmonyUndo;
+    state.harmonyUndo = null;
+    replaceWorkbenchPalette(snapshot.colors.slice(), snapshot.locks);
+    renderChips();
+    generate();
+    toast('已撤销优化，恢复原始配色', state.colors[0]);
+  }
+
+  function initHarmonyLab() {
+    document.addEventListener('click', (event) => {
+      const direction = event.target.closest('[data-harmony-direction]');
+      if (direction) {
+        state.harmonyDirection = direction.dataset.harmonyDirection;
+        renderHarmonySection(true);
+        return;
+      }
+
+      const intensity = event.target.closest('[data-harmony-intensity]');
+      if (intensity) {
+        state.harmonyIntensity = intensity.dataset.harmonyIntensity;
+        renderHarmonySection(true);
+        return;
+      }
+
+      const lock = event.target.closest('[data-harmony-lock]');
+      if (lock) {
+        const index = Number(lock.dataset.harmonyLock);
+        if (!Number.isFinite(index) || index === 0) return;
+        if (state.harmonyLocks.has(index)) state.harmonyLocks.delete(index);
+        else state.harmonyLocks.add(index);
+        refreshHarmonyLab();
+        return;
+      }
+
+      const apply = event.target.closest('[data-harmony-apply]');
+      if (apply) {
+        applyHarmonyOptimization(apply.dataset.harmonyApply);
+        return;
+      }
+
+      const undo = event.target.closest('[data-harmony-undo]');
+      if (undo) {
+        undoHarmonyOptimization();
+        return;
+      }
+    });
+
+    document.addEventListener('input', (event) => {
+      if (event.target && event.target.id === 'harmony-range') {
+        state.harmonyAnimToken = (state.harmonyAnimToken || 0) + 1;
+        updateHarmonyProgress(event.target.value);
+      }
+    });
+  }
+
+  const SCENE_EXAMPLES = {
+    tech: { preview: 'web', title: '产品发布', detail: '查看功能',
+      colors: ['light', 'primary', 'secondary'], roles: ['页面背景', '产品主视觉', '功能入口'] },
+    food: { preview: 'brand', title: '当季菜单', detail: '主厨推荐',
+      colors: ['primary', 'light', 'secondary'], roles: ['菜单封面', '菜品标签', '推荐标记'] },
+    fashion: { preview: 'brand', title: '季度系列', detail: '限量款',
+      colors: ['dark', 'light', 'primary'], roles: ['品牌底色', '系列标识', '限量标签'] },
+    beauty: { preview: 'brand', title: '日常护理', detail: '新配方',
+      colors: ['light', 'primary', 'secondary'], roles: ['包装底色', '产品标识', '系列区分'] },
+    music: { preview: 'poster', title: '现场音乐节', detail: '阵容公布',
+      colors: ['dark', 'primary', 'secondary'], roles: ['海报背景', '舞台图形', '活动信息'] },
+    interior: { preview: 'illustration', title: '起居空间', detail: '软装配色',
+      colors: ['light', 'secondary', 'primary'], roles: ['墙面底色', '家具大色块', '软装点缀'] },
+    finance: { preview: 'web', title: '账户总览', detail: '查看账单',
+      colors: ['light', 'dark', 'primary'], roles: ['页面背景', '信息卡片', '账单入口'] },
+    kids: { preview: 'illustration', title: '自然课堂', detail: '活动指南',
+      colors: ['light', 'primary', 'secondary'], roles: ['插画背景', '角色主色', '活动标记'] },
+    travel: { preview: 'web', title: '周末度假指南', detail: '查看路线',
+      colors: ['light', 'primary', 'secondary'], roles: ['页面背景', '目的地主视觉', '路线入口'] },
+    gaming: { preview: 'poster', title: '赛季总决赛', detail: '赛事日程',
+      colors: ['dark', 'primary', 'secondary'], roles: ['赛事背景', '主视觉图形', '日程标记'] },
+    health: { preview: 'web', title: '健康服务', detail: '预约就诊',
+      colors: ['light', 'secondary', 'primary'], roles: ['页面背景', '服务信息区', '预约入口'] },
+    automotive: { preview: 'brand', title: '新车型发布', detail: '性能系列',
+      colors: ['dark', 'secondary', 'primary'], roles: ['品牌底色', '车型标识', '系列标签'] },
+    editorial: { preview: 'poster', title: '城市观察', detail: '本期专题',
+      colors: ['light', 'dark', 'primary'], roles: ['纸面底色', '版面图形', '专题标记'] },
+    photography: { preview: 'poster', title: '光影展映', detail: '展览日期',
+      colors: ['dark', 'secondary', 'light'], roles: ['展览背景', '画框色块', '日期标记'] }
+  };
+
+  function scenePreviewLink(app, preview) {
+    const carrier = PREVIEW_SCENES.find((scene) => scene.id === preview).caption.split(' / ')[0];
+    return `<a class="scene-preview-link" href="#preview-application" data-scene-preview="${preview}" aria-label="从${app.title}查看${carrier}载体预览">${carrier}预览 <span aria-hidden="true">↗</span></a>`;
+  }
+
+  function applicationCardHTML(app, index, palette) {
+    const { preview, title, detail, colors, roles } = SCENE_EXAMPLES[app.id];
+    const [base, subject, accent] = colors.map((role) => palette[role]);
+    return `<article class="scene-card reveal" style="--d:${index}" data-scene-id="${app.id}">
+      <div class="scene-example scene-example--${preview}" style="--example-base:${base};--example-subject:${subject};--example-accent:${accent};--example-ink:${inkFor(base, '#000000')};--example-accent-ink:${inkFor(accent, '#000000')}">
+        <div class="scene-example-copy"><strong>${title}</strong><span>${detail}</span></div>
+        <div class="scene-example-art" aria-hidden="true"></div>
       </div>
       <div class="scene-body">
         <h3>${app.title}</h3>
         <p>${app.reason}</p>
+        <ul class="scene-roles" aria-label="示例中的用色">
+          ${[base, subject, accent].map((hex, i) => `<li><i style="--role-color:${hex}" aria-hidden="true"></i><span>${roles[i]}<code>${hex.toUpperCase()}</code></span></li>`).join('')}
+        </ul>
+        ${scenePreviewLink(app, preview)}
       </div>
-      <div class="scene-tags">
-        ${tags.map((tag) => `<span>${tag}</span>`).join('')}
-      </div>
-      <div class="scene-bottom">
-        <div class="scene-strip">${strip}</div>
-        <span class="scene-rank">SCENE ${String(index + 1).padStart(2, '0')}</span>
-      </div>
-      <div class="scene-meter"><i style="--w:${app.score}%"></i></div>
     </article>`;
+  }
+
+  function applicationsHTML(data) {
+    const [primary, secondary] = data.ctx.colorHexes;
+    const tones = data.mono[0].colors;
+    const palette = { primary, secondary: secondary || tones[1].hex, light: tones.at(-1).hex, dark: tones[0].hex };
+    const featured = data.applications.slice(0, 3).map((app, index) => applicationCardHTML(app, index, palette)).join('');
+    const more = data.applications.slice(3).map((app) => `<li data-scene-id="${app.id}">
+      <span class="scene-list-icon" aria-hidden="true">${SCENE_ICONS[app.icon]}</span>
+      <div><h4>${app.title}</h4><p>${app.uses.join(' · ')}</p></div>
+      ${scenePreviewLink(app, SCENE_EXAMPLES[app.id].preview)}
+    </li>`).join('');
+    return `<div class="scene-featured">${featured}</div>
+      <h3 class="scene-list-title">更多适用场景</h3>
+      <ul class="scene-list">${more}</ul>`;
   }
 
   function gradientCardHTML(gradient, index) {
@@ -2470,7 +3469,6 @@
       : GRADIENT_CATEGORIES[0].id;
     state.gradientCategory = activeId;
     const activeCategory = GRADIENT_CATEGORIES.find((category) => category.id === activeId);
-    const activeItems = gradients.filter((gradient) => gradient.category === activeId);
 
     const categories = GRADIENT_CATEGORIES.map((category) => {
       const items = gradients.filter((gradient) => gradient.category === category.id);
@@ -2483,37 +3481,29 @@
           <small>${items.length} 种渐变</small>
           <em>${category.desc}</em>
         </span>
-        <span class="gradient-category-count">${String(items.length).padStart(2, '0')}</span>
       </button>`;
     }).join('');
 
     return `<div class="gradient-explorer">
       <aside class="gradient-rail">
         <div class="gradient-rail-head">
-          <p class="eyebrow">渐变地图</p>
-          <h3>渐变方案</h3>
-          <p>按使用定位分为五类。点击分类，右侧标签会重新落下。</p>
+          <h3>分类</h3>
         </div>
         <div class="gradient-tree">
-          <div class="gradient-root">
+          <div class="gradient-root" aria-hidden="true">
             <span class="gradient-root-node"></span>
-            <div><strong>36 种</strong><small>5 类</small></div>
           </div>
           ${categories}
         </div>
-        <p class="gradient-rail-note">拖动标签 / 拨开堆叠 / 切换分类</p>
       </aside>
       <div class="gradient-stage-wrap">
         <div class="gradient-stage-head">
           <div>
-            <p class="eyebrow" id="gradient-stage-eyebrow">${activeCategory.title} / ${activeItems.length} 种</p>
             <h3 id="gradient-stage-title">${activeCategory.title}</h3>
-            <p id="gradient-stage-desc">${activeCategory.desc}</p>
+            <p>拖动展开卡片，点「导出」保存 PNG。</p>
           </div>
-          <span class="gradient-drag-hint">拖动 / 悬停导出</span>
         </div>
         <div class="gradient-stage" id="gradient-stage">
-          <span class="gradient-stage-note">拖动 / 悬停右上角导出 PNG</span>
         </div>
       </div>
     </div>`;
@@ -2546,18 +3536,13 @@
   function syncGradientCategoryUI() {
     const category = GRADIENT_CATEGORIES.find((item) => item.id === state.gradientCategory);
     if (!category) return;
-    const items = gradientData.filter((gradient) => gradient.category === category.id);
     $$('.gradient-category').forEach((button) => {
       const active = button.dataset.gradientCategory === category.id;
       button.classList.toggle('is-active', active);
       button.setAttribute('aria-pressed', String(active));
     });
-    const eyebrow = $('#gradient-stage-eyebrow');
     const title = $('#gradient-stage-title');
-    const desc = $('#gradient-stage-desc');
-    if (eyebrow) eyebrow.textContent = `${category.title} / ${items.length} 种`;
     if (title) title.textContent = category.title;
-    if (desc) desc.textContent = category.desc;
   }
 
   function selectGradientCategory(id) {
@@ -2750,10 +3735,9 @@
         <span class="gradient-tag-scrim"></span>
         <span class="gradient-tag-copy">
           <strong>${item.title}</strong>
-          <small>${item.categoryTitle}</small>
         </span>
-        <button class="gradient-tag-copy-action" type="button" title="导出渐变 PNG" aria-label="导出 ${item.title} 渐变 PNG">
-          ${ICON.image}
+        <button class="gradient-tag-copy-action" type="button" title="导出渐变 PNG" aria-label="导出渐变 PNG · ${item.title}">
+          导出
         </button>
       </div>`;
       const copyButton = el.querySelector('.gradient-tag-copy-action');
@@ -3111,17 +4095,20 @@
     if (!data.analogous[state.analogIndex]) state.analogIndex = 0;
     gridEl('analogous').innerHTML = analogExplorerHTML(data.analogous, state.analogIndex);
 
-    gridEl('harmonize').innerHTML = data.harmonize.map((p, i) => harmonizeCardHTML(p, i)).join('');
+    gridEl('harmonize').innerHTML = harmonyLabHTML(data.harmonize);
     gridEl('cinematic').innerHTML = cinematicHTML(data.cinematic, data.ctx.colorHexes);
     renderGradientExplorer(data.gradients);
-    gridEl('interface').innerHTML = data.themes.map((t, i) => themeCardHTML(t, i)).join('');
-    gridEl('applications').innerHTML = data.applications.map((a, i) => applicationCardHTML(a, i)).join('');
+    const interfaceGrid = gridEl('interface');
+    if (interfaceGrid) interfaceGrid.innerHTML = data.themes.map((t, i) => themeCardHTML(t, i)).join('');
+    gridEl('applications').innerHTML = applicationsHTML(data);
 
     data.mono.forEach((p) => state.registry.set(p.id, p));
     data.analogous.forEach((group) => group.variants.forEach((p) => state.registry.set(p.id, p)));
-    data.harmonize.forEach((p) => {
-      state.registry.set(p.id, p);
-      state.harmonized.set(p.id, p);
+    data.harmonize.directions.forEach((direction) => {
+      Object.values(direction.variants).forEach((variant) => {
+        state.registry.set(variant.palette.id, variant.palette);
+        state.harmonized.set(variant.palette.id, variant.palette);
+      });
     });
     data.cinematic.forEach((p) => state.registry.set(p.id, p));
     data.gradients.forEach((g) => state.gradients.set(g.id, g));
@@ -3131,12 +4118,12 @@
     const total =
       data.mono.length +
       analogTotal +
-      data.harmonize.length +
+      data.harmonize.directions.length +
       data.cinematic.length;
     if (els.monoCount) els.monoCount.textContent = data.mono.length;
     if (els.monoLabel) els.monoLabel.textContent = data.mono.length > 1 ? 'SCHEMES' : 'SCHEME';
-    if (els.harmonizeCount) els.harmonizeCount.textContent = state.colors.length;
-    if (els.harmonizeLabel) els.harmonizeLabel.textContent = state.colors.length > 1 ? 'COLORS' : 'COLOR';
+    if (els.harmonizeCount) els.harmonizeCount.textContent = data.harmonize.directions.length;
+    if (els.harmonizeLabel) els.harmonizeLabel.textContent = 'DIRECTIONS';
     if (els.total) els.total.textContent = total;
 
     observeReveals();
@@ -3147,41 +4134,150 @@
   /* ============================================================
      Hero / theme
      ============================================================ */
+  function updateBrandPreview(colors) {
+    const preview = $('#preview-panel-brand', els.palettePreview);
+    if (!preview) return;
+
+    $$('[data-brand-color]', preview).forEach((swatch) => {
+      $('code', swatch).textContent = colors[swatch.dataset.brandColor].toUpperCase();
+    });
+
+    const paper = colors.p5;
+    const deep = colors['p-deep'];
+    const printInk = (background, preferred) =>
+      contrastRatio(background, preferred) >= 4.5 ? preferred : inkFor(background, '#000000');
+
+    // Prefer a distinctive accent that also separates the social tile from the guide paper.
+    const accentScore = (hex) => hexToOklch(hex).c * 5 + Math.log(contrastRatio(hex, paper));
+    const social = [colors.p2, colors.p3, colors.p4].reduce((best, hex) =>
+      accentScore(hex) > accentScore(best) ? hex : best
+    );
+
+    preview.style.setProperty('--identity-on-paper', printInk(paper, deep));
+    preview.style.setProperty('--identity-on-deep', printInk(deep, paper));
+    preview.style.setProperty('--identity-social', social);
+    preview.style.setProperty('--identity-social-ink', printInk(social, deep));
+  }
+
   function updateHero(data) {
-    const base = data.ctx.primary;
     const mono = data.mono[0];
-    if (els.heroHex) els.heroHex.textContent = data.ctx.primaryHex.toUpperCase();
-    if (els.heroHue) {
-      els.heroHue.textContent = `${hueName(base.c, base.h)} · H ${Math.round(base.h)}°`;
-    }
-    if (els.heroBars && mono) {
-      const heights = [38, 60, 88, 66, 44];
-      const hueLabel = `${hueName(base.c, base.h)} · H ${Math.round(base.h)}°`;
-      els.heroBars.innerHTML = mono.colors
-        .map(
-          (c, i) =>
-            `<button class="hero-bar js-copy-color" type="button" style="--c:${c.hex};--h:${heights[i]}%" data-hex="${c.hex.toUpperCase()}" aria-label="复制颜色 ${c.hex.toUpperCase()}" title="复制 ${c.hex.toUpperCase()}"></button>`
-        )
-        .join('');
-      $$('.hero-bar', els.heroBars).forEach((bar) => {
-        const show = () => {
-          if (els.heroHue) els.heroHue.textContent = bar.dataset.hex;
-        };
-        const restore = () => {
-          if (els.heroHue) els.heroHue.textContent = hueLabel;
-        };
-        bar.addEventListener('pointerenter', show);
-        bar.addEventListener('pointerleave', restore);
-        bar.addEventListener('focus', show);
-        bar.addEventListener('blur', restore);
+    window.ChromaPrism?.setColors(data.ctx.colorHexes);
+    const primary = data.ctx.primaryHex;
+    const inputs = data.ctx.colorHexes.filter(
+      (hex) => hex.toLowerCase() !== primary.toLowerCase()
+    );
+    const tones = mono ? mono.colors.map((color) => color.hex) : [];
+    if (mono) tones[2] = mono.generatedAnchorHex;
+    const p1 = primary;
+    const p2 = inputs[0] || tones[2] || primary;
+    const p3 = inputs[1] || tones[3] || p2;
+    const p4 = inputs[2] || tones[1] || p2;
+    const p5 = tones[4] || tones[3] || '#f8eef0';
+    const deep = tones[0] || '#271c22';
+
+    if (els.previewHex) els.previewHex.textContent = primary.toUpperCase();
+    if (els.palettePreview) {
+      els.palettePreview.style.setProperty('--p1', p1);
+      els.palettePreview.style.setProperty('--p2', p2);
+      els.palettePreview.style.setProperty('--p3', p3);
+      els.palettePreview.style.setProperty('--p4', p4);
+      els.palettePreview.style.setProperty('--p5', p5);
+      els.palettePreview.style.setProperty('--p-deep', deep);
+      // 每个色位对应的可读文字色
+      const inks = { '--p1-ink': p1, '--p2-ink': p2, '--p3-ink': p3, '--p4-ink': p4, '--p5-ink': p5, '--p-deep-ink': deep };
+      Object.keys(inks).forEach((name) => {
+        els.palettePreview.style.setProperty(name, inkFor(inks[name], '#000000'));
       });
+      const webInk = (background) => inkFor(background, '#000000');
+      els.palettePreview.style.setProperty('--pv-web-ink', webInk(p5));
+      els.palettePreview.style.setProperty('--pv-web-action-ink', webInk(p1));
+      els.palettePreview.style.setProperty('--pv-web-card-1-ink', webInk(p4));
+      els.palettePreview.style.setProperty('--pv-web-card-2-ink', webInk(p3));
+      els.palettePreview.style.setProperty('--pv-web-card-3-ink', webInk(p2));
+      updateBrandPreview({ p1, p2, p3, p4, p5, 'p-deep': deep });
     }
-    $$('.brand-mark').forEach((mark) => {
+    if (els.posterDeck) {
+      const colors = data.ctx.colorHexes;
+      const stops = colors.map((hex, index) => `${hex} ${index * 100 / colors.length}% ${(index + 1) * 100 / colors.length}%`);
+      els.posterDeck.style.setProperty('--poster-spectrum', `linear-gradient(90deg, ${stops.join(', ')})`);
+      els.posterDeck.style.setProperty('--poster-paper-ink', contrastRatio(p5, deep) >= 4.5 ? deep : inkFor(p5, '#000000'));
+    }
+    $$('body:not(.prism-home) .brand-mark, .prism-home .brand-mark:not(#brand-mark)').forEach((mark) => {
       $$('i', mark).forEach((bar, i) => {
-        const color = mono && mono.colors[i] ? mono.colors[i].hex : data.ctx.primaryHex;
+        const color = tones[i] || primary;
         bar.style.background = color;
       });
     });
+  }
+
+  const PREVIEW_SCENE_KEY = 'chroma:preview-scene:v1';
+
+  function readPreviewScene() {
+    try {
+      const scene = localStorage.getItem(PREVIEW_SCENE_KEY);
+      return Math.max(0, PREVIEW_SCENES.findIndex((entry) => entry.id === scene));
+    } catch { return 0; }
+  }
+
+  function setPreviewScene(index, remember = true) {
+    const scenes = $$('.preview-scene');
+    const tabs = $$('.preview-tab');
+    if (!scenes.length || !tabs.length) return;
+    const previewIndex = (index + scenes.length) % scenes.length;
+    const sceneId = scenes[previewIndex].dataset.scene;
+    els.previewStage.dataset.activeScene = sceneId;
+    if (remember) {
+      try { localStorage.setItem(PREVIEW_SCENE_KEY, sceneId); } catch { /* Preview still switches without storage. */ }
+    }
+    scenes.forEach((scene, i) => {
+      const active = i === previewIndex;
+      scene.classList.toggle('is-active', active);
+      scene.setAttribute('aria-hidden', active ? 'false' : 'true');
+    });
+    tabs.forEach((tab, i) => {
+      const active = i === previewIndex;
+      tab.classList.toggle('is-active', active);
+      tab.setAttribute('aria-selected', active ? 'true' : 'false');
+      tab.tabIndex = active ? 0 : -1;
+    });
+    syncNavBeads();
+  }
+
+  function initPalettePreview() {
+    if (!els.previewStage) return;
+    const poster = $('#preview-panel-poster', els.previewStage);
+    if (poster) {
+      const selectors = $$('[data-poster-template]', poster);
+      const designs = $$('[data-poster-design]', poster);
+      poster.addEventListener('click', (event) => {
+        const selection = event.target.closest('[data-poster-template]');
+        if (!selection || selection.getAttribute('aria-pressed') === 'true') return;
+        selectors.forEach((button) => button.setAttribute('aria-pressed', String(button === selection)));
+        designs.forEach((sheet) => { sheet.hidden = sheet.dataset.posterDesign !== selection.dataset.posterTemplate; });
+      });
+    }
+    const tabs = $$('.preview-tab');
+    document.addEventListener('click', (event) => {
+      const link = event.target.closest('[data-scene-preview]');
+      if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const index = PREVIEW_SCENES.findIndex((scene) => scene.id === link.dataset.scenePreview);
+      if (index < 0 || !tabs[index]) return;
+      event.preventDefault();
+      setPreviewScene(index);
+      tabs[index].focus({ preventScroll: true });
+      $('#preview-application').scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
+    });
+    tabs.forEach((tab, index) => {
+      tab.addEventListener('click', () => setPreviewScene(index));
+      tab.addEventListener('keydown', (event) => {
+        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+        event.preventDefault();
+        const next = event.key === 'ArrowRight' ? index + 1 : index - 1;
+        setPreviewScene(next);
+        tabs[(next + tabs.length) % tabs.length].focus();
+      });
+    });
+    setPreviewScene(readPreviewScene(), false);
   }
 
   function applyTheme(hex) {
@@ -3203,7 +4299,7 @@
     root.style.setProperty('--accent-2-rgb', rgbString(accent2));
     root.style.setProperty(
       '--accent-ink',
-      contrastRatio(accent, '#0b0b0d') >= contrastRatio(accent, '#ffffff') ? '#0b0b0d' : '#ffffff'
+      inkFor(accent, '#000000')
     );
     window.ChromaFluid?.setPalette({
       accent,
@@ -3238,12 +4334,14 @@
     const meta = document.querySelector('meta[name="theme-color"]');
     if (!meta) return;
     const theme = state.appliedThemeId ? state.themes.get(state.appliedThemeId) : null;
-    meta.setAttribute('content', state.siteThemeMode === 'light' && theme ? theme.tokenMap.bg : '#08090b');
+    const prismBackground = getComputedStyle(document.body).getPropertyValue('--prism-bg').trim();
+    meta.setAttribute('content', prismBackground || (state.siteThemeMode === 'light' && theme ? theme.tokenMap.bg : '#08090b'));
   }
 
   function applyLightThemeVars(theme) {
     const tk = theme.tokenMap;
     const primary = tk.primary;
+    const primaryInk = inkFor(primary, '#000000');
     const p = hexToOklch(primary);
     const accent2 = oklchToHex(clamp(p.l + 0.08, 0.45, 0.9), Math.max(p.c * 0.75, 0.05), mod(p.h + 38, 360));
     const text3 = mixHex(tk.muted, tk.bg, 0.35);
@@ -3262,16 +4360,18 @@
       '--accent-rgb': rgbString(primary),
       '--accent-2': accent2,
       '--accent-2-rgb': rgbString(accent2),
-      '--accent-ink': tk.primaryInk
+      '--accent-ink': primaryInk
     };
-    Object.entries(vars).forEach(([name, value]) => document.body.style.setProperty(name, value));
+    if (!document.body.classList.contains('prism-home')) {
+      Object.entries(vars).forEach(([name, value]) => document.body.style.setProperty(name, value));
+    }
     document.body.dataset.theme = 'light';
     document.documentElement.style.colorScheme = 'light';
     document.documentElement.style.setProperty('--accent', primary);
     document.documentElement.style.setProperty('--accent-rgb', rgbString(primary));
     document.documentElement.style.setProperty('--accent-2', accent2);
     document.documentElement.style.setProperty('--accent-2-rgb', rgbString(accent2));
-    document.documentElement.style.setProperty('--accent-ink', tk.primaryInk);
+    document.documentElement.style.setProperty('--accent-ink', primaryInk);
     window.ChromaFluid?.setPalette({ accent: primary, accent2, mode: 'light' });
   }
 
@@ -3295,6 +4395,231 @@
     });
   }
 
+  function syncThemeSwitch() {
+    if (!els.themeSwitch) return;
+    const light = document.body.dataset.theme === 'light' || state.siteThemeMode === 'light';
+    els.themeSwitch.classList.toggle('is-light', light);
+    els.themeSwitch.setAttribute('aria-checked', String(light));
+    const label = light ? '切换深色主题' : '切换浅色主题';
+    els.themeSwitch.title = label;
+    const visibleLabel = $('.prism-theme-label', els.themeSwitch);
+    if (visibleLabel) visibleLabel.textContent = light ? '浅色' : '深色';
+  }
+
+  function toggleSiteThemeFromSwitch() {
+    if (!state.data || !Array.isArray(state.data.themes)) return;
+    const nextIsLight = document.body.dataset.theme !== 'light';
+    const target = state.data.themes.find((theme) => Boolean(theme.dark) !== nextIsLight);
+    if (!target) return;
+    if (els.themeSwitch) {
+      window.clearTimeout(themeSwitchTimer);
+      els.themeSwitch.classList.add('is-moving');
+      themeSwitchTimer = window.setTimeout(() => {
+        els.themeSwitch.classList.remove('is-moving');
+      }, 440);
+    }
+    applySiteTheme(target, { animate: false });
+  }
+
+  function initThemeSwitch() {
+    if (!els.themeSwitch) return;
+    els.themeSwitch.addEventListener('click', toggleSiteThemeFromSwitch);
+    syncThemeSwitch();
+  }
+
+  function setPaletteDensity(mode, persist = true) {
+    const next = ['compact', 'comfortable', 'large'].includes(mode) ? mode : 'compact';
+    state.paletteDensity = next;
+    const root = document.getElementById('palette-root');
+    if (root) root.dataset.density = next;
+    $$('.palette-density [data-density]').forEach((button) => {
+      const active = button.dataset.density === next;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+    if (persist) {
+      try {
+        window.localStorage.setItem('chroma:palette-density', next);
+      } catch (err) {
+        // Density persistence is optional.
+      }
+    }
+  }
+
+  function setPaletteCardExpanded(card, expanded) {
+    if (!card) return;
+    const detail = $('.palette-detail', card);
+    const toggle = $('.pc-detail-toggle', card);
+    const label = toggle ? $('.pc-detail-label', toggle) : null;
+    card.classList.toggle('is-expanded', expanded);
+    if (detail) detail.hidden = !expanded;
+    if (toggle) toggle.setAttribute('aria-expanded', String(expanded));
+    if (label) label.textContent = expanded ? '收起' : '详情';
+  }
+
+  function togglePaletteCard(card) {
+    if (!card) return;
+    const next = !card.classList.contains('is-expanded');
+    $$('.palette-card.is-expanded').forEach((other) => {
+      if (other !== card) setPaletteCardExpanded(other, false);
+    });
+    setPaletteCardExpanded(card, next);
+  }
+
+  function initPaletteGallery() {
+    let density = 'compact';
+    try {
+      const saved = window.localStorage.getItem('chroma:palette-density');
+      if (['compact', 'comfortable', 'large'].includes(saved)) density = saved;
+    } catch (err) {
+      density = 'compact';
+    }
+    setPaletteDensity(density, false);
+
+    $$('.palette-density [data-density]').forEach((button) => {
+      button.addEventListener('click', () => setPaletteDensity(button.dataset.density));
+    });
+
+    const categoryButtons = $$('.palette-categories [data-target]');
+    const categoryTargets = categoryButtons
+      .map((button) => ({ button, target: document.getElementById(button.dataset.target) }))
+      .filter((entry) => entry.target);
+
+    const setActiveCategory = (targetId) => {
+      categoryButtons.forEach((button) => {
+        const active = button.dataset.target === targetId;
+        button.classList.toggle('is-active', active);
+        button.setAttribute('aria-pressed', String(active));
+      });
+      syncNavBeads();
+    };
+
+    categoryButtons.forEach((button) => {
+      button.addEventListener('click', () => {
+        const target = document.getElementById(button.dataset.target);
+        if (!target) return;
+        setActiveCategory(button.dataset.target);
+        const header = $('.site-header');
+        const toolbar = $('.palette-toolbar');
+        const offset = (header ? header.offsetHeight : 0) + (toolbar ? toolbar.offsetHeight : 0) + 18;
+        window.scrollTo({
+          top: target.getBoundingClientRect().top + window.scrollY - offset,
+          behavior: reducedMotion ? 'auto' : 'smooth'
+        });
+      });
+    });
+
+    let spyTick = false;
+    const syncCategorySpy = () => {
+      spyTick = false;
+      const header = $('.site-header');
+      const toolbar = $('.palette-toolbar');
+      const threshold = window.scrollY + (header ? header.offsetHeight : 0) + (toolbar ? toolbar.offsetHeight : 0) + 42;
+      let activeId = 'inspiration';
+      categoryTargets.forEach(({ target }) => {
+        if (target.offsetTop <= threshold) activeId = target.id;
+      });
+      setActiveCategory(activeId);
+    };
+    window.addEventListener('scroll', () => {
+      if (spyTick) return;
+      spyTick = true;
+      requestAnimationFrame(syncCategorySpy);
+    }, { passive: true });
+
+    document.addEventListener('click', (event) => {
+      const toggle = event.target.closest('.pc-detail-toggle');
+      if (toggle) {
+        togglePaletteCard(toggle.closest('.palette-card'));
+        return;
+      }
+      const card = event.target.closest('.palette-card--compact');
+      if (!card) return;
+      if (event.target.closest('button, a, .swatch, .palette-detail, .js-copy-palette')) return;
+      togglePaletteCard(card);
+    });
+  }
+
+  function setCreationCardFlipped(card, flipped, { focus = false } = {}) {
+    if (!card) return;
+    const front = $('.creation-face--front', card);
+    const back = $('.creation-face--back', card);
+    const frontAction = $('[data-flip-trigger]', card);
+    const backAction = $('.creation-action--actual', card);
+    card.classList.toggle('is-flipped', flipped);
+    if (frontAction) frontAction.setAttribute('aria-expanded', String(flipped));
+    if (front) {
+      front.inert = flipped;
+      front.setAttribute('aria-hidden', String(flipped));
+    }
+    if (back) {
+      back.inert = !flipped;
+      back.setAttribute('aria-hidden', String(!flipped));
+    }
+    if (focus) {
+      window.setTimeout(() => {
+        if (flipped && backAction && typeof backAction.focus === 'function') {
+          backAction.focus({ preventScroll: true });
+        } else if (!flipped && frontAction && typeof frontAction.focus === 'function') {
+          frontAction.focus({ preventScroll: true });
+        }
+      }, 430);
+    }
+  }
+
+  function flipCreationCard(card, flipped, options = {}) {
+    if (!card) return;
+    if (flipped) {
+      $$('.creation-card.is-flipped').forEach((other) => {
+        if (other !== card) setCreationCardFlipped(other, false);
+      });
+    }
+    setCreationCardFlipped(card, flipped, options);
+  }
+
+  function initCreationCards() {
+    const cards = $$('.creation-card');
+    cards.forEach((card) => {
+      const front = $('.creation-face--front', card);
+      const back = $('.creation-face--back', card);
+      const frontAction = $('[data-flip-trigger]', card);
+      const backButton = $('[data-flip-back]', card);
+      if (front) {
+        front.inert = false;
+        front.setAttribute('aria-hidden', 'false');
+      }
+      if (back) {
+        back.inert = true;
+        back.setAttribute('aria-hidden', 'true');
+      }
+      if (frontAction) {
+        frontAction.setAttribute('aria-expanded', 'false');
+        frontAction.addEventListener('click', (event) => {
+          event.stopPropagation();
+          flipCreationCard(card, true, { focus: true });
+        });
+      }
+      card.addEventListener('click', (event) => {
+        if (card.classList.contains('is-flipped')) return;
+        if (event.target.closest('.creation-action--actual')) return;
+        flipCreationCard(card, true);
+      });
+      if (backButton) {
+        backButton.addEventListener('click', (event) => {
+          event.stopPropagation();
+          flipCreationCard(card, false, { focus: true });
+        });
+      }
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      const flippedCard = $('.creation-card.is-flipped');
+      if (flippedCard) {
+        flipCreationCard(flippedCard, false, { focus: true });
+      }
+    });
+  }
+
   function commitSiteTheme(theme) {
     if (theme.dark) {
       state.siteThemeMode = 'dark';
@@ -3303,21 +4628,24 @@
       document.body.dataset.theme = 'dark';
       document.documentElement.style.colorScheme = 'dark';
       applyTheme(state.colors[0]);
-      toast('已切换回深色主题', theme.tokenMap.primary);
     } else {
       state.siteThemeMode = 'light';
       state.appliedThemeId = theme.id;
       applyLightThemeVars(theme);
-      toast('已切换到浅色主题', theme.tokenMap.primary);
+    }
+    try {
+      window.localStorage.setItem('chroma:site-theme', theme.dark ? 'dark' : 'light');
+    } catch (err) {
+      // Theme persistence is optional when storage is unavailable.
     }
     syncThemeCards();
     updateMetaColor();
+    syncThemeSwitch();
   }
 
   function applySiteTheme(theme, { animate = false, origin = null } = {}) {
     if (!theme || state.themeAnimating) return;
     if (state.appliedThemeId === theme.id && state.siteThemeMode) {
-      toast('已是当前主题', theme.tokenMap.primary);
       return;
     }
 
@@ -3350,8 +4678,230 @@
   /* ============================================================
      Chips / input
      ============================================================ */
+  function syncCreationFlow() {
+    const section = $('.creation-section');
+    if (!section) return;
+    const colors = Array.isArray(state.colors) ? state.colors : [];
+    const first = colors[0] || '#ff6b35';
+    const second = colors[1] || first;
+    const third = colors[2] || second;
+    section.style.setProperty('--flow-a', first);
+    section.style.setProperty('--flow-b', second);
+    section.style.setProperty('--flow-c', third);
+  }
+
+  const dockLocks = new Set();
+  const HISTORY_KEY = 'chroma:palette-history';
+  const ACTIVE_PALETTE_KEY = 'chroma:active-palette:v1';
+  const HISTORY_LIMIT = 8;
+  let paletteHistory = [];
+  let historyIdSequence = 0;
+  const DOCK_LOCKS_KEY = 'chroma:palette-locks:v1';
+  let savedDockLocks = {};
+
+  function loadDockLocks() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(DOCK_LOCKS_KEY) || '{}');
+      if (saved && typeof saved === 'object' && !Array.isArray(saved)) savedDockLocks = saved;
+    } catch { /* Palette history still works without saved locks. */ }
+  }
+
+  function replaceWorkbenchPalette(colors, locks = savedDockLocks[colors.join(',')]) {
+    state.colors = colors;
+    dockLocks.clear();
+    if (Array.isArray(locks)) {
+      for (const hex of locks) {
+        if (colors.includes(hex)) dockLocks.add(hex);
+      }
+    }
+  }
+
+  function rememberDockLocks() {
+    const activeKey = state.colors.join(',');
+    const retained = {};
+    for (const colors of [state.colors, ...paletteHistory.map((record) => record.colors)]) {
+      const key = colors.join(',');
+      const locks = key === activeKey ? [...dockLocks] : savedDockLocks[key];
+      if (!Array.isArray(locks)) continue;
+      const matched = locks.filter((hex) => colors.includes(hex));
+      if (matched.length) retained[key] = matched;
+    }
+    savedDockLocks = retained;
+    try {
+      localStorage.setItem(DOCK_LOCKS_KEY, JSON.stringify(retained));
+    } catch { /* Current locks remain usable in this tab. */ }
+  }
+
+  function storedPaletteColors(value) {
+    if (!Array.isArray(value) || !value.length || value.length > MAX_COLORS ||
+        !value.every((hex) => typeof hex === 'string' && /^#[0-9a-f]{6}$/i.test(hex))) return null;
+    return value.map(normalizeHex);
+  }
+
+  function newHistoryId() {
+    return `history-${Date.now().toString(36)}-${historyIdSequence++}-${Math.random().toString(36).slice(2, 8)}`;
+  }
+
+  function readHistoryRecords(saved) {
+    if (!Array.isArray(saved)) return [];
+    const seen = new Set();
+    const records = [];
+    for (const item of saved) {
+      const colors = storedPaletteColors(Array.isArray(item) ? item : item?.colors);
+      if (!colors) continue;
+      const existing = item?.id;
+      const id = typeof existing === 'string' && /^[a-z0-9_-]+$/i.test(existing) && !seen.has(existing)
+        ? existing : newHistoryId();
+      seen.add(id);
+      records.push({ id, colors });
+      if (records.length === HISTORY_LIMIT) break;
+    }
+    return records;
+  }
+
+  function removeHistoryRecord(id) {
+    const index = paletteHistory.findIndex((record) => record.id === id);
+    if (index === -1) return false;
+    paletteHistory.splice(index, 1);
+    return true;
+  }
+
+  function workbenchHistoryClick(event) {
+    const remove = event.target.closest('[data-history-remove]');
+    if (remove) {
+      if (!removeHistoryRecord(remove.dataset.historyRemove)) return;
+      persistPaletteHistory();
+      rememberDockLocks();
+      renderPaletteHistory();
+      ($('#prism-history-list [data-history-remove]') || $('.prism-history summary')).focus();
+      announceStatus('已删除这条历史记录');
+      return;
+    }
+    const apply = event.target.closest('[data-history-apply]');
+    if (!apply) return;
+    const index = paletteHistory.findIndex((record) => record.id === apply.dataset.historyApply);
+    if (index === -1) return;
+    const [record] = paletteHistory.splice(index, 1);
+    paletteHistory.unshift(record);
+    persistPaletteHistory();
+    replaceWorkbenchPalette(record.colors.slice());
+    renderChips();
+    generate();
+    $('.prism-history summary').focus();
+  }
+
+  function initWorkbench() {
+    const list = $('.prism-tabs');
+    if (!list) return;
+    const tabs = $$('[role="tab"]', list);
+    function select(index) {
+      tabs.forEach((tab, i) => {
+        const active = index === i;
+        tab.setAttribute('aria-selected', String(active));
+        tab.tabIndex = active ? 0 : -1;
+        document.getElementById(tab.getAttribute('aria-controls')).hidden = !active;
+      });
+    }
+    tabs.forEach((tab, index) => {
+      tab.addEventListener('click', () => select(index));
+      tab.addEventListener('keydown', (event) => {
+        const next = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: tabs.length - 1 }[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        const selected = mod(next, tabs.length);
+        select(selected);
+        tabs[selected].focus();
+      });
+    });
+    $('#add-base-color').addEventListener('click', () => {
+      if (els.colorInput.value.trim()) applyInputAndGenerate();
+      els.colorInput.focus();
+    });
+    $('#prism-reset-palette').addEventListener('click', () => {
+      replaceWorkbenchPalette([...DEFAULT_COLORS], []);
+      els.colorInput.value = '';
+      renderChips();
+      generate();
+      toast('已恢复默认配色', state.colors[0]);
+    });
+    $('#prism-history-list').addEventListener('click', workbenchHistoryClick);
+    loadDockLocks();
+    try {
+      const saved = JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]');
+      paletteHistory = readHistoryRecords(saved);
+      if (JSON.stringify(paletteHistory) !== JSON.stringify(saved)) persistPaletteHistory();
+    } catch { /* History remains optional. */ }
+    let active = null;
+    try {
+      active = storedPaletteColors(JSON.parse(localStorage.getItem(ACTIVE_PALETTE_KEY) || 'null'));
+    } catch { /* Fall back to the most recent history item. */ }
+    const restored = active || paletteHistory[0]?.colors;
+    if (restored) replaceWorkbenchPalette(restored.slice());
+    return Boolean(restored);
+  }
+
+  function persistPaletteHistory() {
+    try { localStorage.setItem(HISTORY_KEY, JSON.stringify(paletteHistory)); } catch { /* History remains available in this tab. */ }
+  }
+
+  function renderPaletteHistory() {
+    const list = $('#prism-history-list');
+    if (!list) return;
+    if (!paletteHistory.length) {
+      list.innerHTML = '<p class="prism-history-empty">还没有配色历史</p>';
+      return;
+    }
+    list.innerHTML = paletteHistory.map(({ id, colors }, index) => {
+      const hexes = colors.map(hex => hex.toUpperCase()).join(' ');
+      return `<div class="prism-history-row">
+        <button type="button" data-history-apply="${id}" data-history-index="${index}" title="应用到配色台" aria-label="应用到配色台 · ${hexes}">
+          <span aria-hidden="true">${colors.map(hex => `<i style="--c:${hex}"></i>`).join('')}</span>
+          <code>${hexes}</code>
+        </button>
+        <button type="button" class="saved-remove" data-history-remove="${id}" aria-label="删除历史 · ${hexes}">删除</button>
+      </div>`;
+    }).join('');
+  }
+
+  function rememberPalette(recordHistory) {
+    if (recordHistory) {
+      const key = state.colors.join(',');
+      if (paletteHistory[0]?.colors.join(',') !== key) {
+        const index = paletteHistory.findIndex((record) => record.colors.join(',') === key);
+        const entry = index === -1
+          ? { id: newHistoryId(), colors: state.colors.slice() }
+          : paletteHistory.splice(index, 1)[0];
+        paletteHistory.unshift(entry);
+        paletteHistory.length = Math.min(paletteHistory.length, HISTORY_LIMIT);
+        persistPaletteHistory();
+      }
+    }
+    try { localStorage.setItem(ACTIVE_PALETTE_KEY, JSON.stringify(state.colors)); } catch { /* Palette remains active in this tab. */ }
+    rememberDockLocks();
+    renderPaletteHistory();
+  }
+
+  function regenerateDockColor(index) {
+    const current = state.colors[index];
+    if (!current || dockLocks.has(current)) return;
+    const { l, c, h } = hexToOklch(current);
+    let candidate;
+    for (let attempt = 0; attempt < 12; attempt++) {
+      const hue = c < .025 ? Math.random() * 360 : h + 30 + Math.random() * 300;
+      candidate = oklchToHex(clamp(l + (Math.random() - .5) * .36, .18, .89), clamp(c, .07, .22), mod(hue, 360));
+      if (!state.colors.includes(candidate)) {
+        state.colors[index] = candidate;
+        renderChips();
+        generate();
+        els.chips.querySelector(`[data-chip-regenerate="${index}"]`)?.focus();
+        return;
+      }
+    }
+  }
+
   function renderChips() {
     if (!els.chips) return;
+    dockLocks.forEach(hex => { if (!state.colors.includes(hex)) dockLocks.delete(hex); });
     els.chips.innerHTML = state.colors
       .map(
         (hex, i) => `<span class="chip${i === 0 ? ' is-primary' : ''}">
@@ -3360,14 +4910,29 @@
             <span>${hex.toUpperCase()}</span>
             ${i === 0 ? '<span class="chip-badge">主</span>' : ''}
           </button>
-          <button class="chip-remove" type="button" data-remove="${i}" aria-label="移除颜色 ${hex.toUpperCase()}">${ICON.x}</button>
+          ${$('.prism-workbench') ? `<button class="prism-chip-action" type="button" data-chip-lock="${i}" aria-pressed="${dockLocks.has(hex)}" aria-label="${dockLocks.has(hex) ? '解锁' : '锁定'} ${hex.toUpperCase()}" title="${dockLocks.has(hex) ? '解锁' : '锁定'}">
+            <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6" rx="1"/><path d="${dockLocks.has(hex) ? 'M5 7V5a3 3 0 0 1 6 0v2' : 'M5 7V5a3 3 0 0 1 5-2'}"/></svg></button>
+          <button class="prism-chip-action" type="button" data-chip-regenerate="${i}" ${dockLocks.has(hex) ? 'disabled' : ''} aria-label="重新生成 ${hex.toUpperCase()}" title="重新生成此颜色">↻</button>` : ''}
+          <button class="chip-remove" type="button" data-remove="${i}" ${dockLocks.has(hex) ? 'disabled' : ''} aria-label="移除颜色 ${hex.toUpperCase()}">${ICON.x}</button>
         </span>`
       )
       .join('');
     if (els.count) els.count.textContent = state.colors.length;
-    if (els.countLabel) els.countLabel.textContent = state.colors.length > 1 ? 'COLORS' : 'COLOR';
+    if (els.countLabel) els.countLabel.textContent = '色';
     if (els.form) els.form.classList.toggle('is-many', state.colors.length > 4);
+    $$('.preset').forEach((button) => {
+      const colors = String(button.dataset.colors || '')
+        .split(',')
+        .map((value) => normalizeHex(value))
+        .filter(Boolean);
+      const active = colors.length > 0 &&
+        colors.length === state.colors.length &&
+        colors.every((hex, index) => hex === state.colors[index]);
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
     syncHsvAccent();
+    syncCreationFlow();
   }
 
   function showError(message) {
@@ -3399,12 +4964,13 @@
     return { colors, invalid };
   }
 
-  function generate() {
+  function generate({ recordHistory = true } = {}) {
     clearError();
     const data = buildAll(state.colors);
     renderAll(data);
     applyTheme(state.colors[0]);
     updateHero(data);
+    rememberPalette(recordHistory);
     buildExport(data);
 
     if (state.siteThemeMode === 'light') {
@@ -3433,6 +4999,7 @@
       updateMetaColor();
     }
 
+    syncThemeSwitch();
     if (els.exportCode && !els.modal.hidden) updateExportCode();
   }
 
@@ -3665,9 +5232,16 @@
     }
   }
 
+  function announceStatus(message) {
+    const modalStatus = $(':is(#mood-overlay.is-visible, #hsv-overlay.is-visible, #export-modal:not([hidden])) [data-action-status]');
+    const status = modalStatus || $('#action-status');
+    status?.replaceChildren(message);
+  }
+
   function toast(message, color) {
     if (!els.toast) return;
     els.toastText.textContent = message;
+    announceStatus(message);
     if (color && els.toastDot) els.toastDot.style.background = color;
     els.toast.classList.add('is-on');
     window.clearTimeout(toastTimer);
@@ -3710,13 +5284,18 @@
       colors.push(oklchToHex(lightness, chroma, hue));
     }
 
-    state.colors = colors;
+    if (dockLocks.size) {
+      const replacements = colors.filter((hex, index) => !state.colors.includes(hex) && colors.indexOf(hex) === index);
+      state.colors = state.colors.map(hex => dockLocks.has(hex) ? hex : replacements.shift() || hex);
+    } else {
+      state.colors = colors;
+    }
     if (els.colorInput) els.colorInput.value = '';
     renderChips();
     generate();
     toast(`换了一组 ${colors.length} 色灵感`, colors[0]);
     if (window.scrollY > 420) {
-      const target = document.getElementById('mono');
+      const target = document.getElementById('inspiration');
       if (target) target.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
     }
   }
@@ -3724,27 +5303,118 @@
   /* ============================================================
      Interactions
      ============================================================ */
-  let lastSpy = null;
-  function setActiveSection(id) {
-    $$('[data-spy]').forEach((link) => {
-      const active = link.dataset.spy === id;
-      link.classList.toggle('is-active', active);
-      if (active) link.setAttribute('aria-current', 'true');
+  function syncNavBeads() {
+    const section = document.body.dataset.navSection;
+    const bead = section === 'inspiration'
+      ? $('.palette-categories [aria-pressed="true"]')?.dataset.target
+      : section === 'application' ? els.previewStage?.dataset.activeScene : null;
+    $$('.nav-branch-panel:not([hidden]) [data-bead]').forEach((link) => {
+      if (link.dataset.bead === bead) link.setAttribute('aria-current', 'location');
       else link.removeAttribute('aria-current');
     });
+  }
 
+  function initNavBranches() {
+    let active = null;
+    let explicit = false;
+    let openTimer;
+    let closeTimer;
+    const cancelTimers = () => {
+      window.clearTimeout(openTimer);
+      window.clearTimeout(closeTimer);
+    };
+
+    function close(restoreFocus = false) {
+      cancelTimers();
+      if (!active) return;
+      if (restoreFocus) active.toggle.focus({ preventScroll: true });
+      active.toggle.setAttribute('aria-expanded', 'false');
+      active.panel.hidden = true;
+      active.root.classList.remove('is-open');
+      active = null;
+      explicit = false;
+    }
+
+    function open(branch, pinned) {
+      cancelTimers();
+      if (active !== branch) {
+        close();
+        active = branch;
+        branch.panel.hidden = false;
+        branch.root.classList.add('is-open');
+        branch.toggle.setAttribute('aria-expanded', 'true');
+        syncNavBeads();
+      }
+      explicit = pinned;
+    }
+
+    $$('.nav-dock').forEach((dock) => {
+      $$('.nav-branch', dock).forEach((root) => {
+        const toggle = $('.nav-branch-toggle', root);
+        const panel = $('.nav-branch-panel', root);
+        const template = document.getElementById(`nav-${root.dataset.branch}-beads`);
+        if (!toggle || !panel || !template) return;
+        panel.append(template.content.cloneNode(true));
+        toggle.hidden = false;
+        const branch = { root, toggle, panel };
+
+        root.addEventListener('pointerenter', (event) => {
+          if (event.pointerType !== 'mouse' || active === branch) return;
+          if (explicit || active?.panel.contains(document.activeElement)) return;
+          cancelTimers();
+          openTimer = window.setTimeout(() => open(branch, false), 75);
+        });
+        root.addEventListener('pointerleave', () => window.clearTimeout(openTimer));
+
+        toggle.addEventListener('click', (event) => {
+          if (active === branch && explicit) {
+            close();
+            return;
+          }
+          open(branch, true);
+          if (event.detail === 0) $('.nav-bead-link', panel)?.focus({ preventScroll: true });
+        });
+
+        root.addEventListener('click', (event) => {
+          if (event.target.closest('.nav-bead-link, .nav-dock-link')) close();
+        });
+      });
+
+      dock.addEventListener('pointerenter', () => window.clearTimeout(closeTimer));
+      dock.addEventListener('pointerleave', (event) => {
+        if (event.pointerType !== 'mouse' || explicit || active?.panel.contains(document.activeElement)) return;
+        window.clearTimeout(openTimer);
+        closeTimer = window.setTimeout(() => close(), 130);
+      });
+      dock.addEventListener('focusout', (event) => {
+        if (explicit && event.relatedTarget && !dock.contains(event.relatedTarget)) close();
+      });
+    });
+
+    document.addEventListener('click', (event) => {
+      if (active && !active.root.contains(event.target)) close();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape' || !active) return;
+      const restoreFocus = active.root.contains(document.activeElement);
+      close(restoreFocus);
+      event.preventDefault();
+    });
+    window.matchMedia('(max-width: 680px)').addEventListener('change', () => close());
+  }
+
+  let lastSpy = null;
+  function setActiveSection(id) {
     if (id === lastSpy) return;
     lastSpy = id;
-
-    const nav = document.getElementById('mobile-nav');
-    if (!nav || nav.offsetParent === null || !id) return;
-    const activeLink = nav.querySelector(`[data-spy="${id}"]`);
-    if (!activeLink || nav.scrollWidth <= nav.clientWidth + 2) return;
-    const navRect = nav.getBoundingClientRect();
-    const linkRect = activeLink.getBoundingClientRect();
-    if (linkRect.left >= navRect.left + 6 && linkRect.right <= navRect.right - 6) return;
-    const target = nav.scrollLeft + (linkRect.left - navRect.left) - nav.clientWidth / 2 + linkRect.width / 2;
-    nav.scrollTo({ left: Math.max(0, target), behavior: reducedMotion ? 'auto' : 'smooth' });
+    document.body.dataset.navSection = id;
+    $$('.nav-dock [data-spy]').forEach((link) => {
+      const active = link.dataset.spy === id;
+      link.classList.toggle('is-active', active);
+      if (active) link.setAttribute('aria-current', 'location');
+      else link.removeAttribute('aria-current');
+    });
+    syncNavBeads();
   }
 
   let scrollTicking = false;
@@ -3753,13 +5423,35 @@
     scrollTicking = true;
     window.requestAnimationFrame(() => {
       if (els.header) els.header.classList.toggle('is-scrolled', window.scrollY > 8);
-      const marker = 170;
-      let current = null;
-      ['mono', 'analogous', 'gradients', 'harmonize', 'cinematic', 'applications', 'interface'].forEach((id) => {
+      const marker = Math.min(300, window.innerHeight * 0.32);
+      let current = 'studio';
+      ['studio', 'inspiration', 'application', 'collection'].forEach((id) => {
         const section = document.getElementById(id);
         if (section && section.getBoundingClientRect().top <= marker) current = id;
       });
       setActiveSection(current);
+
+      const flowOrder = [
+        ['studio', 'studio'],
+        ['inspiration', 'inspiration'],
+        ['mono', 'inspiration'],
+        ['analogous', 'inspiration'],
+        ['gradients', 'inspiration'],
+        ['harmonize', 'harmonize'],
+        ['cinematic', 'harmonize'],
+        ['application', 'application'],
+        ['applications', 'application'],
+        ['interface', 'application'],
+        ['collection', 'collection']
+      ];
+      let flowCurrent = 'studio';
+      flowOrder.forEach(([sectionId, stepId]) => {
+        const section = document.getElementById(sectionId);
+        if (section && section.getBoundingClientRect().top <= marker) flowCurrent = stepId;
+      });
+      $$('.workflow-step').forEach((step) => {
+        step.classList.toggle('is-current', step.getAttribute('href') === `#${flowCurrent}`);
+      });
       scrollTicking = false;
     });
   }
@@ -3906,6 +5598,9 @@
       els.hsvMarker.style.left = `${50 + Math.sin(angle) * radius}%`;
       els.hsvMarker.style.top = `${50 - Math.cos(angle) * radius}%`;
     }
+    if (els.hsvHueSlider && Number(els.hsvHueSlider.value) !== Math.round(hsv.h)) {
+      els.hsvHueSlider.value = String(Math.round(hsv.h));
+    }
     if (els.hsvSvSquare) {
       els.hsvSvSquare.style.backgroundColor = `hsl(${hsv.h}, 100%, 50%)`;
     }
@@ -3919,9 +5614,18 @@
     const hex = currentHsvHex();
     setHsvVisual(hex);
     syncHsvMarker();
-    if (els.hsvHex) els.hsvHex.textContent = hex;
+    if (els.hsvHex && document.activeElement !== els.hsvHex) els.hsvHex.value = hex.toUpperCase();
     if (els.hsvValues) {
-      els.hsvValues.textContent = `H ${Math.round(hsv.h)}° / S ${Math.round(hsv.s * 100)}% / V ${Math.round(hsv.v * 100)}%`;
+      const hue = `${Math.round(hsv.h)}°`;
+      const saturation = `${Math.round(hsv.s * 100)}%`;
+      const brightness = `${Math.round(hsv.v * 100)}%`;
+      if (els.hsvHueValue && els.hsvSaturationValue && els.hsvBrightnessValue) {
+        els.hsvHueValue.textContent = hue;
+        els.hsvSaturationValue.textContent = saturation;
+        els.hsvBrightnessValue.textContent = brightness;
+      } else {
+        els.hsvValues.textContent = `H ${hue} / S ${saturation} / V ${brightness}`;
+      }
     }
   }
 
@@ -4027,6 +5731,30 @@
       button.addEventListener('click', closeHsvPicker);
     });
     if (els.hsvApply) els.hsvApply.addEventListener('click', applyHsvColor);
+    if (els.hsvHueSlider) {
+      els.hsvHueSlider.addEventListener('input', () => {
+        hsv.h = Number(els.hsvHueSlider.value);
+        updateHsvUi();
+      });
+    }
+    if (els.hsvHexInput) {
+      els.hsvHexInput.addEventListener('input', () => {
+        const hex = normalizeHex(els.hsvHexInput.value);
+        if (hex) setHsvFromHex(hex);
+      });
+      els.hsvHexInput.addEventListener('blur', () => {
+        const hex = normalizeHex(els.hsvHexInput.value);
+        if (hex) setHsvFromHex(hex);
+        else updateHsvUi();
+      });
+      els.hsvHexInput.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          const hex = normalizeHex(els.hsvHexInput.value);
+          if (hex) setHsvFromHex(hex);
+        }
+      });
+    }
     bindHsvDrag(els.hsvHueRing, pickHueAt);
     bindHsvDrag(els.hsvSvSquare, pickSvAt);
     document.addEventListener('keydown', (event) => {
@@ -4035,11 +5763,572 @@
     setHsvFromHex(state.colors[0] || '#ff6b35');
   }
 
+  function cinemaFavoriteSource(source, colors) {
+    if (!source || typeof source !== 'object') return null;
+    const { filmId, paletteId, sceneId, titleZh, titleEn, year, scene, sceneDescription, slots } = source;
+    const fields = [filmId, paletteId, sceneId, scene];
+    if (!fields.every((field) => typeof field === 'string' && field.trim()) ||
+        !Number.isInteger(year) || !Array.isArray(slots) || slots.length !== 5 || slots.length !== colors.length) return null;
+    const title = (value) => typeof value === 'string' ? value : '';
+    if (!title(titleZh).trim() && !title(titleEn).trim()) return null;
+    const normalized = slots.map((slot) => {
+      const hex = normalizeHex(slot?.hex);
+      const originalHex = normalizeHex(slot?.originalHex);
+      if (!hex || !originalHex) return null;
+      return {
+        hex: hex.toUpperCase(),
+        originalHex: originalHex.toUpperCase(),
+        isUser: slot.isUser === true,
+        isAnchor: slot.isAnchor === true
+      };
+    });
+    if (normalized.some((slot, index) => slot?.hex.toLowerCase() !== colors[index])) return null;
+    return {
+      filmId, paletteId, sceneId, titleZh: title(titleZh), titleEn: title(titleEn), year, scene,
+      sceneDescription: title(sceneDescription), slots: normalized
+    };
+  }
+
+  const FAVORITES_UNAVAILABLE = '无法打开收藏存储，请刷新页面后重试。';
+
+  function showFavorites(records, error = '') {
+    if (records) {
+      favorites = records.map((record) => {
+        const colors = storedPaletteColors(record.colors);
+        const cinema = cinemaFavoriteSource(record.cinema, colors);
+        return { id: record.id, createdAt: record.createdAt, colors, ...(cinema ? { cinema } : {}) };
+      });
+    }
+    favoriteReadError = error;
+    renderFavorites();
+  }
+
+  async function loadFavorites() {
+    try {
+      const store = await loadFavoriteStore();
+      const records = store.readFavorites(window);
+      showFavorites(records, records === null ? store.FAVORITES_ERRORS['read-error'] : '');
+      return records;
+    } catch {
+      showFavorites(null, FAVORITES_UNAVAILABLE);
+      return null;
+    }
+  }
+
+  async function changeFavorites(update, message) {
+    try {
+      const store = await loadFavoriteStore();
+      const result = await store.updateFavorites(window, update);
+      const error = store.FAVORITES_ERRORS[result.status];
+      if (result.status === 'lock-error') {
+        showFavorites(store.readFavorites(window), error);
+      } else {
+        showFavorites(result.records, error);
+      }
+      if (error && update) toast(error);
+      if (result.status !== 'saved') return false;
+      announceStatus(message);
+      return true;
+    } catch {
+      showFavorites(null, FAVORITES_UNAVAILABLE);
+      if (update) toast(FAVORITES_UNAVAILABLE);
+      return false;
+    }
+  }
+
+  function updateFavoriteCounts() {
+    const count = favorites?.length ?? 0;
+    if (els.collectionCount) els.collectionCount.textContent = favorites === null ? '—' : String(count);
+    [els.favCountHeader, els.favCountMobile].forEach((badge) => {
+      if (!badge) return;
+      badge.textContent = String(count);
+      badge.classList.toggle('is-empty', count === 0);
+    });
+  }
+
+  function favoriteDate(timestamp) {
+    try {
+      return new Date(timestamp).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' });
+    } catch (err) {
+      return '';
+    }
+  }
+
+  function savedCinemaDetails(cinema) {
+    const altTitle = cinema.titleEn && cinema.titleZh && cinema.titleEn !== cinema.titleZh
+      ? `<p>${cinemaSceneMarkup(cinema.titleEn)}</p>` : '';
+    const replacements = cinema.slots.map(({ hex, originalHex, isUser, isAnchor }) =>
+      `<li><code>${hex}</code> · 原色 <code>${originalHex}</code>${isAnchor ? ' · 锚点' : isUser ? ' · 辅助色' : ''}</li>`
+    ).join('');
+    return `<p>${cinema.year} · ${cinemaSceneMarkup(cinema.scene)}</p>
+      <details>
+        <summary>查看电影原色</summary>
+        ${altTitle}
+        ${cinema.sceneDescription ? `<p>${cinemaSceneMarkup(cinema.sceneDescription)}</p>` : ''}
+        <ul>${replacements}</ul>
+      </details>`;
+  }
+
+  function renderFavorites() {
+    if (!els.savedGrid) return;
+    if (els.collectionEmpty) {
+      els.collectionEmpty.hidden = !favoriteReadError && Boolean(favorites?.length);
+      const label = els.collectionEmpty.querySelector('strong');
+      if (label) label.textContent = favoriteReadError || '还没有收藏';
+    }
+    if (els.collectionClear) els.collectionClear.disabled = !favorites?.length;
+    els.savedGrid.innerHTML = (favorites || [])
+      .map((favorite) => {
+        const colors = favorite.colors;
+        const swatches = colors
+          .map((color) => `<i style="--c:${color}"></i>`)
+          .join('');
+        const hexes = colors
+          .slice(0, 5)
+          .map((color) => color.toUpperCase())
+          .join(' · ');
+        const cinema = favorite.cinema;
+        const title = cinema ? cinemaSceneMarkup(cinema.titleZh || cinema.titleEn) : `收藏于 ${favoriteDate(favorite.createdAt)}`;
+        return `<article class="saved-card" data-fav-id="${cinemaSceneMarkup(favorite.id)}" style="--saved-accent:${colors[0]}">
+          <div class="saved-swatches" aria-hidden="true">${swatches}</div>
+          <div class="saved-body">
+            <div class="saved-head">
+              <strong>${title}</strong>
+              ${cinema ? `<span>收藏于 ${favoriteDate(favorite.createdAt)}</span>` : ''}
+              ${colors.length > 5 ? `<span>另有 ${colors.length - 5} 色</span>` : ''}
+            </div>
+            <div class="saved-hexes">${hexes}</div>
+            ${cinema ? savedCinemaDetails(cinema) : ''}
+            <div class="saved-actions">
+              <button type="button" class="saved-apply" data-fav-apply>应用到配色台</button>
+              <button type="button" class="saved-remove" data-fav-remove>删除收藏</button>
+            </div>
+          </div>
+        </article>`;
+      })
+      .join('');
+    updateFavoriteCounts();
+  }
+
+  function favoriteFingerprint(colors, cinema) {
+    return JSON.stringify(cinema
+      ? [cinema.filmId, cinema.paletteId, cinema.sceneId, cinema.slots]
+      : colors);
+  }
+
+  function addFavoriteColors(source, cinemaSource = null) {
+    const colors = (source || []).map(normalizeHex).filter(Boolean);
+    if (!colors.length) return false;
+    const cinema = cinemaFavoriteSource(cinemaSource, colors);
+    if (cinemaSource && !cinema) return false;
+    const fingerprint = favoriteFingerprint(colors, cinema);
+    return changeFavorites((records, limit) => {
+      if (records.some((record) => {
+        const existingColors = storedPaletteColors(record.colors);
+        return favoriteFingerprint(existingColors, cinemaFavoriteSource(record.cinema, existingColors)) === fingerprint;
+      })) {
+        toast('这套配色已经收藏过了', colors[0]);
+        return null;
+      }
+      if (records.length >= limit) {
+        toast('收藏已满，请先删除不需要的配色。');
+        return null;
+      }
+      return [{
+        id: `fav-${window.crypto.randomUUID()}`,
+        colors,
+        createdAt: Date.now(),
+        ...(cinema ? { cinema } : {})
+      }, ...records];
+    }, '已收藏配色');
+  }
+
+  function saveCurrentPalette() {
+    addFavoriteColors(state.colors);
+  }
+
+  function applyFavorite(id) {
+    const favorite = favorites?.find((item) => item.id === id);
+    if (!favorite) return;
+    replaceWorkbenchPalette(favorite.colors.slice());
+    if (els.colorInput) els.colorInput.value = '';
+    renderChips();
+    generate();
+    announceStatus('已应用收藏配色');
+    const studio = document.getElementById('studio');
+    if (studio) studio.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
+  }
+
+  function removeFavorite(id) {
+    return changeFavorites((records) => {
+      const next = records.filter((favorite) => favorite.id !== id);
+      return next.length === records.length ? null : next;
+    }, '已删除收藏');
+  }
+
+  function clearFavorites() {
+    const displayedIds = favorites?.map((record) => record.id) ?? [];
+    return changeFavorites((records) => {
+      if (!records.length) return null;
+      if (records.length !== displayedIds.length || records.some((record, index) => record.id !== displayedIds[index])) {
+        toast('收藏列表已更新，请确认后再清空。');
+        return null;
+      }
+      return [];
+    }, '已清空收藏');
+  }
+
+  function initFavorites() {
+    changeFavorites();
+    window.addEventListener('storage', async (event) => {
+      try {
+        const store = await loadFavoriteStore();
+        if (event.key === store.FAVORITES_KEY || event.key === null) await loadFavorites();
+      } catch {
+        showFavorites(null, FAVORITES_UNAVAILABLE);
+      }
+    });
+    [els.saveCurrent, els.collectionSave].forEach((button) => {
+      if (button) button.addEventListener('click', saveCurrentPalette);
+    });
+    if (els.collectionClear) els.collectionClear.addEventListener('click', clearFavorites);
+    if (els.savedGrid) {
+      els.savedGrid.addEventListener('click', (event) => {
+        const card = event.target.closest('[data-fav-id]');
+        if (!card) return;
+        if (event.target.closest('[data-fav-apply]')) {
+          applyFavorite(card.dataset.favId);
+        } else if (event.target.closest('[data-fav-remove]')) {
+          removeFavorite(card.dataset.favId);
+        }
+      });
+    }
+  }
+
+  function escapeMoodText(value) {
+    return String(value).replace(/[&<>"']/g, (char) => ({
+      '&': '&amp;',
+      '<': '&lt;',
+      '>': '&gt;',
+      '"': '&quot;',
+      "'": '&#39;'
+    }[char]));
+  }
+
+  function moodTraitsFor(keyword) {
+    if (MOOD_TRAITS[keyword]) return MOOD_TRAITS[keyword];
+    const alias = MOOD_ALIASES.find(([pattern]) => pattern.test(keyword));
+    if (alias) return MOOD_TRAITS[alias[1]];
+    const contained = Object.keys(MOOD_TRAITS).find(
+      (key) => keyword.includes(key) || key.includes(keyword)
+    );
+    if (contained) return MOOD_TRAITS[contained];
+    let hash = 0;
+    for (const char of Array.from(keyword)) hash = (hash * 31 + char.codePointAt(0)) % 360;
+    return {
+      h: hash,
+      s: .28 + (hash % 17) / 100,
+      l: .48 + (hash % 19) / 100,
+      spread: 24 + (hash % 20),
+      word: keyword.slice(0, 4)
+    };
+  }
+
+  function moodSelectedTraits() {
+    return [...moodSelected].map((keyword) => ({
+      keyword,
+      ...moodTraitsFor(keyword)
+    }));
+  }
+
+  function moodCircularHue(entries) {
+    let x = 0;
+    let y = 0;
+    entries.forEach((entry) => {
+      const rad = (entry.h * Math.PI) / 180;
+      x += Math.cos(rad);
+      y += Math.sin(rad);
+    });
+    if (Math.abs(x) < 0.0001 && Math.abs(y) < 0.0001) return entries[0].h;
+    return mod((Math.atan2(y, x) * 180) / Math.PI, 360);
+  }
+
+  function moodHueLabel(hue, saturation) {
+    if (saturation < 0.08) return '中性灰';
+    if (hue < 18 || hue >= 345) return '珊瑚暖红';
+    if (hue < 45) return '蜜桃橙';
+    if (hue < 70) return '暖金';
+    if (hue < 100) return '橄榄';
+    if (hue < 150) return '苔绿';
+    if (hue < 180) return '青绿';
+    if (hue < 220) return '海蓝';
+    if (hue < 260) return '雾蓝';
+    if (hue < 300) return '紫罗兰';
+    return '莓紫';
+  }
+
+  function moodImagery(hue, saturation, lightness) {
+    if (hue >= 95 && hue < 175) return '像雨后被光洗过的林地';
+    if (hue >= 175 && hue < 255) return '像深夜玻璃上缓慢散开的冷雾';
+    if (hue >= 255 && hue < 330) return '像星光落进一层薄薄的紫雾';
+    if (hue >= 15 && hue < 95) return '像黄昏最后一段暖光';
+    if (saturation < .15 && lightness > .64) return '像一张被时间晒淡的纸';
+    return '像一段缓慢展开的梦';
+  }
+
+  function moodPaletteName(selected) {
+    const list = [...selected];
+    if (!list.length) return '等待灵感';
+    if (list.length >= 2) {
+      const pair = MOOD_PAIR_NAMES[`${list[0]}|${list[1]}`];
+      if (pair) return pair;
+      const first = moodTraitsFor(list[0]).word || list[0].slice(0, 2);
+      const second = moodTraitsFor(list[1]).word || list[1].slice(0, 2);
+      return `${first}${second}`;
+    }
+    const word = moodTraitsFor(list[0]).word || list[0].slice(0, 2);
+    return `${word}色组`;
+  }
+
+  function createMoodPalette() {
+    const entries = moodSelectedTraits();
+    if (!entries.length) return null;
+    const baseHue = moodCircularHue(entries);
+    const baseSat = entries.reduce((sum, entry) => sum + entry.s, 0) / entries.length;
+    const baseLight = entries.reduce((sum, entry) => sum + entry.l, 0) / entries.length;
+    const baseSpread = entries.reduce((sum, entry) => sum + entry.spread, 0) / entries.length;
+    moodVariant += 1;
+    const H = mod(baseHue + (Math.random() - 0.5) * 7, 360);
+    const S = clamp(baseSat + (Math.random() - 0.5) * 0.035, 0.035, 0.76);
+    const L = clamp(baseLight + (Math.random() - 0.5) * 0.035, 0.28, 0.8);
+    const spread = clamp(baseSpread + (Math.random() - 0.5) * 4, 10, 66);
+    const softSpread = spread > 42 ? 1.35 : 0.9;
+    const primaryS = S * (L > 0.62 ? (S > 0.5 ? 0.82 : 0.62) : 1);
+    const colors = [
+      oklchToHex(clamp(L - 0.27, 0.15, 0.4), clamp(S * 0.72, 0.025, 0.32), mod(H - spread * 0.35, 360)),
+      oklchToHex(clamp(L - 0.12, 0.28, 0.55), clamp(S * 0.86, 0.04, 0.44), mod(H + spread * 0.55, 360)),
+      oklchToHex(clamp(L + 0.02, 0.42, 0.7), clamp(primaryS, 0.05, 0.68), H),
+      oklchToHex(clamp(L + 0.19, 0.66, 0.87), clamp(S * 0.48, 0.03, 0.36), mod(H + spread * softSpread, 360)),
+      oklchToHex(0.95, 0.012, mod(H + spread * 0.5, 360))
+    ];
+    const hueLabel = moodHueLabel(H, S);
+    const imagery = moodImagery(H, S, L);
+    const chroma = S > 0.5 ? '浓郁' : S < 0.25 ? '低彩度' : '彩度柔和';
+    const relationship = spread > 36 ? '色相跨度较大' : '色相相近';
+    const character = L > 0.64
+      ? `明亮的${hueLabel}，${chroma}，${relationship}，${imagery}。`
+      : L < 0.4
+        ? `暗调${hueLabel}，${imagery}。${chroma}，${relationship}。`
+        : `${hueLabel}为主，明度适中，${chroma}。${relationship}，${imagery}。`;
+    return {
+      key: `${H.toFixed(1)}-${S.toFixed(3)}-${L.toFixed(3)}-${moodVariant}`,
+      colors,
+      name: moodPaletteName(moodSelected),
+      description: character,
+      keywords: [...moodSelected]
+    };
+  }
+
+  function renderMoodGroups() {
+    if (!els.moodGroups) return;
+    const custom = moodCustomKeywords
+      .map((keyword) => `<button class="mood-tag${moodSelected.has(keyword) ? ' is-selected' : ''}" type="button" data-mood-keyword="${escapeMoodText(keyword)}" aria-pressed="${moodSelected.has(keyword)}">${escapeMoodText(keyword)}</button>`)
+      .join('');
+    els.moodGroups.innerHTML = MOOD_GROUPS.map((group) => `<div class="mood-group">
+      <div class="mood-group-head"><strong>${group.title}</strong></div>
+      <div class="mood-tags">${group.items.map((keyword) => `<button class="mood-tag${moodSelected.has(keyword) ? ' is-selected' : ''}" type="button" data-mood-keyword="${keyword}" aria-pressed="${moodSelected.has(keyword)}">${keyword}</button>`).join('')}</div>
+    </div>`).join('') + (custom ? `<div class="mood-group">
+      <div class="mood-group-head"><strong>自定义</strong></div>
+      <div class="mood-tags">${custom}</div>
+    </div>` : '');
+    if (els.moodSelectedCount) els.moodSelectedCount.textContent = `${moodSelected.size} / 4`;
+  }
+
+  function resetMoodResult() {
+    moodColors = [];
+    if (els.moodName) els.moodName.textContent = '等待灵感';
+    if (els.moodDescription) els.moodDescription.textContent = '选好关键词后生成配色。';
+    if (els.moodSwatches) els.moodSwatches.innerHTML = '';
+    if (els.moodResultTags) els.moodResultTags.innerHTML = '';
+    if (els.moodApply) els.moodApply.disabled = true;
+  }
+
+  function renderMoodResult(result) {
+    if (!result) {
+      resetMoodResult();
+      return;
+    }
+    moodColors = result.colors;
+    if (els.moodName) els.moodName.textContent = result.name;
+    if (els.moodDescription) els.moodDescription.textContent = result.description;
+    if (els.moodApply) els.moodApply.disabled = false;
+    if (els.moodSwatches) {
+      els.moodSwatches.innerHTML = result.colors.map((hex) => `<button class="mood-swatch" type="button" style="--c:${hex};--ink:${inkFor(hex)}" data-mood-hex="${hex}" aria-label="复制 HEX ${hex.toUpperCase()}" title="复制 HEX ${hex.toUpperCase()}"><span>${hex.toUpperCase()}</span></button>`).join('');
+    }
+    if (els.moodResultTags) {
+      els.moodResultTags.innerHTML = result.keywords.map((keyword) => `<span>${escapeMoodText(keyword)}</span>`).join('');
+    }
+    if (els.moodSelectedCount) els.moodSelectedCount.textContent = `${moodSelected.size} / 4`;
+  }
+
+  function generateMoodPalette() {
+    if (!moodSelected.size) {
+      resetMoodResult();
+      toast('先选择几个关键词');
+      return;
+    }
+    renderMoodResult(createMoodPalette());
+  }
+
+  function openMoodPicker() {
+    if (!els.moodOverlay) return;
+    moodLastFocus = document.activeElement;
+    moodOpen = true;
+    renderMoodGroups();
+    els.moodOverlay.hidden = false;
+    document.body.style.overflow = 'hidden';
+    requestAnimationFrame(() => {
+      els.moodOverlay.classList.add('is-visible');
+    });
+    if (!moodColors.length) generateMoodPalette();
+    window.setTimeout(() => {
+      if (window.innerWidth > 860 && els.moodCustomInput) {
+        els.moodCustomInput.focus();
+      } else {
+        const close = els.moodOverlay.querySelector('.mood-close');
+        if (close) close.focus();
+      }
+    }, 320);
+  }
+
+  function closeMoodPicker() {
+    if (!els.moodOverlay || !moodOpen) return;
+    moodOpen = false;
+    els.moodOverlay.classList.remove('is-visible');
+    window.setTimeout(() => {
+      els.moodOverlay.hidden = true;
+      document.body.style.overflow = '';
+      if (moodLastFocus && typeof moodLastFocus.focus === 'function') moodLastFocus.focus();
+    }, 300);
+  }
+
+  function applyMoodPalette() {
+    if (!moodColors.length) return;
+    replaceWorkbenchPalette(moodColors.slice(0, MAX_COLORS));
+    if (els.colorInput) els.colorInput.value = '';
+    renderChips();
+    generate();
+    closeMoodPicker();
+    announceStatus('已应用情绪配色');
+    window.setTimeout(() => {
+      const studio = document.getElementById('studio');
+      if (studio) studio.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
+    }, 250);
+  }
+
+  function addMoodCustomKeyword() {
+    if (!els.moodCustomInput) return;
+    const raw = els.moodCustomInput.value.trim().replace(/\s+/g, ' ');
+    if (!raw) return;
+    const known = MOOD_GROUPS.flatMap((group) => group.items).find(
+      (keyword) => keyword === raw || keyword.includes(raw) || raw.includes(keyword)
+    );
+    const label = known || raw.slice(0, 12);
+    if (!moodSelected.has(label) && moodSelected.size >= 4) {
+      toast('最多选择 4 个关键词');
+      return;
+    }
+    if (!known && !moodCustomKeywords.includes(label)) moodCustomKeywords.push(label);
+    if (!moodSelected.has(label)) moodSelected.add(label);
+    els.moodCustomInput.value = '';
+    renderMoodGroups();
+    generateMoodPalette();
+  }
+
+  function initMoodPicker() {
+    if (!els.moodEntry || !els.moodOverlay) return;
+    els.moodEntry.addEventListener('click', openMoodPicker);
+    $$('[data-mood-close]', els.moodOverlay).forEach((button) => {
+      button.addEventListener('click', closeMoodPicker);
+    });
+    if (els.moodGroups) {
+      els.moodGroups.addEventListener('click', (event) => {
+        const tag = event.target.closest('[data-mood-keyword]');
+        if (!tag) return;
+        const keyword = tag.dataset.moodKeyword;
+        if (moodSelected.has(keyword)) {
+          moodSelected.delete(keyword);
+        } else {
+          if (moodSelected.size >= 4) {
+            toast('最多选择 4 个关键词');
+            return;
+          }
+          moodSelected.add(keyword);
+        }
+        renderMoodGroups();
+        if (moodSelected.size) generateMoodPalette();
+        else resetMoodResult();
+      });
+    }
+    if (els.moodCustomAdd) els.moodCustomAdd.addEventListener('click', addMoodCustomKeyword);
+    if (els.moodCustomInput) {
+      els.moodCustomInput.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault();
+          addMoodCustomKeyword();
+        }
+      });
+    }
+    if (els.moodClear) {
+      els.moodClear.addEventListener('click', () => {
+        moodSelected.clear();
+        renderMoodGroups();
+        resetMoodResult();
+      });
+    }
+    if (els.moodGenerate) els.moodGenerate.addEventListener('click', generateMoodPalette);
+    if (els.moodRegenerate) els.moodRegenerate.addEventListener('click', generateMoodPalette);
+    if (els.moodSave) {
+      els.moodSave.addEventListener('click', () => {
+        if (!moodColors.length) {
+          toast('先生成一组情绪配色');
+          return;
+        }
+        addFavoriteColors(moodColors);
+      });
+    }
+    if (els.moodApply) els.moodApply.addEventListener('click', applyMoodPalette);
+    if (els.moodSwatches) {
+      els.moodSwatches.addEventListener('click', async (event) => {
+        const swatch = event.target.closest('[data-mood-hex]');
+        if (!swatch) return;
+        const hex = swatch.dataset.moodHex;
+        const code = hex.replace(/^#/, '').toUpperCase();
+        const ok = await copyText(code);
+        toast(ok ? `已复制 ${code}` : '复制失败', hex);
+      });
+    }
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && moodOpen) closeMoodPicker();
+    });
+    renderMoodGroups();
+  }
+
   function bindEvents() {
     if (els.form) {
       els.form.addEventListener('submit', (event) => {
         event.preventDefault();
         applyInputAndGenerate();
+        if (!reducedMotion && event.submitter?.id === 'generate-btn' && !els.error?.classList.contains('is-on')) {
+          $('.prism-stage canvas')?.animate([
+            { transform: 'scale(1)' },
+            { transform: 'scale(.977)' },
+            { transform: 'scale(1)' }
+          ], { duration: 420, easing: 'ease-out' });
+          const strip = $('.prism-gallery-display .swatches');
+          strip?.animate([{ opacity: .58, transform: 'scaleX(.98)' }, { opacity: 1, transform: 'none' }],
+            { duration: 380, easing: 'ease-out' });
+        }
       });
     }
 
@@ -4054,6 +6343,22 @@
 
     if (els.chips) {
       els.chips.addEventListener('click', (event) => {
+        const lock = event.target.closest('[data-chip-lock]');
+        if (lock) {
+          const index = Number(lock.dataset.chipLock);
+          const color = state.colors[index];
+          if (dockLocks.has(color)) dockLocks.delete(color);
+          else dockLocks.add(color);
+          rememberDockLocks();
+          renderChips();
+          els.chips.querySelector(`[data-chip-lock="${index}"]`)?.focus();
+          return;
+        }
+        const local = event.target.closest('[data-chip-regenerate]');
+        if (local) {
+          regenerateDockColor(Number(local.dataset.chipRegenerate));
+          return;
+        }
         const primary = event.target.closest('.chip-main');
         if (primary) {
           const index = Number(primary.dataset.primary);
@@ -4080,7 +6385,7 @@
         state.colors.splice(index, 1);
         renderChips();
         generate();
-        toast('已移除颜色');
+        announceStatus('已删除颜色');
       });
     }
 
@@ -4092,7 +6397,7 @@
           .filter(Boolean)
           .slice(0, MAX_COLORS);
         if (!colors.length) return;
-        state.colors = colors;
+        replaceWorkbenchPalette(colors);
         if (els.colorInput) els.colorInput.value = '';
         renderChips();
         generate();
@@ -4100,7 +6405,36 @@
       });
     });
 
+    gridEl('mono').addEventListener('change', (event) => {
+      const check = event.target.closest('[data-gallery-contrast]');
+      if (!check) return;
+      const ink = $('[data-contrast-ink]', check).value;
+      const paper = $('[data-contrast-paper]', check).value;
+      const ratio = contrastRatio(ink, paper);
+      $('output', check).textContent = `${ratio.toFixed(2)}:1 · ${ratio >= 4.5 ? '达到' : '低于'}普通文字 AA`;
+    });
+
     document.addEventListener('click', async (event) => {
+      const saveCinema = event.target.closest('[data-save-cinema]');
+      if (saveCinema) {
+        const palette = state.registry.get(saveCinema.dataset.saveCinema);
+        if (palette?.film && palette.match) {
+          const { filmId, paletteId, sceneId, titleZh, titleEn, year, scene, sceneDescription } = palette.film;
+          const slots = palette.match.colors;
+          addFavoriteColors(slots.map((slot) => slot.hex), {
+            filmId, paletteId, sceneId, titleZh, titleEn, year, scene, sceneDescription, slots
+          });
+        }
+        return;
+      }
+
+      const save = event.target.closest('[data-save-gallery]');
+      if (save) {
+        const palette = state.registry.get(save.dataset.saveGallery);
+        if (palette) addFavoriteColors(palette.colors.map(color => color.hex));
+        return;
+      }
+
       const action = event.target.closest('[data-action]');
       if (action) {
         if (action.dataset.action === 'random') randomPalette();
@@ -4116,11 +6450,12 @@
       const swatch = event.target.closest('.swatch');
       if (swatch) {
         const hex = swatch.dataset.hex;
-        const ok = await copyText(hex);
+        const code = hex.replace(/^#/, '').toUpperCase();
+        const ok = await copyText(code);
         if (ok) {
           swatch.classList.add('is-copied');
           window.setTimeout(() => swatch.classList.remove('is-copied'), 900);
-          toast(`已复制 ${hex}`, hex);
+          toast(`已复制 ${code}`, hex);
         } else {
           toast('复制失败，请手动选择', hex);
         }
@@ -4131,11 +6466,12 @@
       if (colorBlock) {
         const hex = colorBlock.dataset.hex;
         if (!hex) return;
-        const ok = await copyText(hex);
+        const code = hex.replace(/^#/, '').toUpperCase();
+        const ok = await copyText(code);
         if (ok) {
           colorBlock.classList.add('is-copied');
           window.setTimeout(() => colorBlock.classList.remove('is-copied'), 900);
-          toast(`已复制 ${hex}`, hex);
+          toast(`已复制 ${code}`, hex);
         } else {
           toast('复制失败，请手动选择', hex);
         }
@@ -4146,7 +6482,7 @@
       if (applyHarmonized) {
         const palette = state.registry.get(applyHarmonized.dataset.harmonizedId);
         if (!palette) return;
-        state.colors = palette.colors.map((color) => color.hex);
+        replaceWorkbenchPalette(palette.colors.map((color) => color.hex));
         renderChips();
         generate();
         toast(`已应用「${palette.title}」优化配色`, palette.colors[0].hex);
@@ -4199,10 +6535,11 @@
         return;
       }
 
-      if (event.target.closest('#copy-primary')) {
+      if (event.target.closest('#copy-primary, #preview-copy')) {
         const hex = state.colors[0].toUpperCase();
-        const ok = await copyText(hex);
-        toast(ok ? `已复制 ${hex}` : '复制失败', state.colors[0]);
+        const code = hex.replace(/^#/, '').toUpperCase();
+        const ok = await copyText(code);
+        toast(ok ? `已复制 ${code}` : '复制失败', state.colors[0]);
       }
     });
 
@@ -4256,19 +6593,119 @@
   }
 
   /* ============================================================
+     Back to top
+     ============================================================ */
+  function initBackToTop() {
+    const button = document.getElementById('to-top');
+    if (!button) return;
+
+    const ring = document.getElementById('to-top-ring');
+    const RING_LENGTH = 2 * Math.PI * 22;
+    const SHOW_AFTER = 560;
+    let visible = false;
+    let ticking = false;
+
+    const paint = () => {
+      ticking = false;
+      const y = window.scrollY || window.pageYOffset || 0;
+      const max = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+      const ratio = max > 0 ? clamp(y / max, 0, 1) : 0;
+      if (ring) ring.style.strokeDashoffset = String(RING_LENGTH * (1 - ratio));
+
+      const next = y > SHOW_AFTER;
+      if (next === visible) return;
+      visible = next;
+      button.classList.toggle('is-visible', visible);
+    };
+
+    const schedule = () => {
+      if (ticking) return;
+      ticking = true;
+      window.requestAnimationFrame(paint);
+    };
+
+    button.addEventListener('click', () => {
+      window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
+      const anchor = document.getElementById('top');
+      if (!anchor) return;
+      anchor.setAttribute('tabindex', '-1');
+      anchor.focus({ preventScroll: true });
+    });
+
+    window.addEventListener('scroll', schedule, { passive: true });
+    window.addEventListener('resize', schedule, { passive: true });
+    paint();
+  }
+
+  /* ============================================================
      Boot
      ============================================================ */
+  function imagePaletteHandoff(payload) {
+    const legacy = Array.isArray(payload);
+    const source = legacy ? payload : payload?.version === 1 ? payload.colors : null;
+    if (!Array.isArray(source)) return null;
+    const colors = source.map(normalizeHex).filter(Boolean).slice(0, MAX_COLORS);
+    if (!colors.length) return null;
+    const locks = !legacy && Array.isArray(payload.locks)
+      ? [...new Set(payload.locks.map(normalizeHex).filter((hex) => colors.includes(hex)))]
+      : [];
+    return { colors, locks };
+  }
+
   function boot() {
     const year = document.getElementById('year');
     if (year) year.textContent = String(new Date().getFullYear());
+    const cinemaPaletteCount = $('#cinema-palette-count');
+    if (cinemaPaletteCount && window.ChromaCinema) {
+      const count = window.ChromaCinema.FILMS.filter((film) => !film.duplicateOf).length;
+      cinemaPaletteCount.textContent = `${count} 组电影色板`;
+    }
     document.documentElement.style.colorScheme = 'dark';
 
     initRevealObserver();
+    try {
+      const savedTheme = window.localStorage.getItem('chroma:site-theme');
+      if (savedTheme === 'light' || savedTheme === 'dark') state.siteThemeMode = savedTheme;
+    } catch (err) {
+      // Ignore unavailable theme storage.
+    }
+    const restoredActivePalette = initWorkbench();
+    let importedFromImage = false;
+    try {
+      const pending = window.localStorage.getItem('chroma:pending-colors');
+      if (pending) {
+        window.localStorage.removeItem('chroma:pending-colors');
+        const imported = imagePaletteHandoff(JSON.parse(pending));
+        if (imported) {
+          replaceWorkbenchPalette(imported.colors, imported.locks);
+          importedFromImage = true;
+        }
+      }
+    } catch (err) {
+      // Ignore malformed or unavailable local storage.
+    }
     renderChips();
-    generate();
+    generate({ recordHistory: importedFromImage || !restoredActivePalette });
+    if (importedFromImage) announceStatus('已应用图片配色');
     bindEvents();
     initHsvPicker();
+    const previewModule = document.getElementById('palette-preview');
+    const previewSlot = document.getElementById('preview-application-slot');
+    if (previewModule && previewSlot) {
+      previewSlot.appendChild(previewModule);
+      previewModule.classList.add('is-moved');
+    }
+    initPalettePreview();
+    initFavorites();
+    initMoodPicker();
+    initThemeSwitch();
+    initPaletteGallery();
+    initNavBranches();
+    initHarmonyLab();
     initSpotlight();
+    initBackToTop();
+    initCinemaFocus();
+    initCinemaScenePreview();
     onScroll();
 
     // Safety net: if intersection observation is delayed, still show content.

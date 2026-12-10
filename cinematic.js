@@ -28,6 +28,7 @@
     },
     {
       id: 'amelie',
+      filmId: 'am-lie',
       titleZh: '天使爱美丽',
       titleEn: 'Amélie',
       year: 2001,
@@ -44,6 +45,7 @@
     },
     {
       id: 'mad-max',
+      filmId: 'mad-max-fury-road',
       titleZh: '疯狂的麦克斯 4',
       titleEn: 'Mad Max: Fury Road',
       year: 2015,
@@ -164,6 +166,7 @@
     },
     {
       id: 'big-lebowski',
+      filmId: 'the-big-lebowski',
       titleZh: '谋杀绿脚趾',
       titleEn: 'The Big Lebowski',
       year: 1998,
@@ -172,6 +175,7 @@
     },
     {
       id: 'royal-tenenbaums',
+      filmId: 'the-royal-tenenbaums',
       titleZh: '天才一族',
       titleEn: 'The Royal Tenenbaums',
       year: 2001,
@@ -188,6 +192,7 @@
     },
     {
       id: 'eternal-sunshine',
+      filmId: 'eternal-sunshine-of-the-spotless-mind',
       titleZh: '美丽心灵的永恒阳光',
       titleEn: 'Eternal Sunshine of the Spotless Mind',
       year: 2004,
@@ -196,6 +201,7 @@
     },
     {
       id: 'clockwork-orange',
+      filmId: 'a-clockwork-orange',
       titleZh: '发条橙',
       titleEn: 'A Clockwork Orange',
       year: 1971,
@@ -365,9 +371,19 @@
     });
   }
 
-  // Precompute Lab coordinates once.
+  // Resolve the source record identifiers once. Display titles never determine identity.
+  const filmAliases = new Map();
   FILMS.forEach((film) => {
+    film.filmId = film.filmId || film.key || film.id;
+    film.paletteId = film.id;
+    film.sceneId = film.sceneId || film.duplicateOf || film.paletteId;
+    if (!filmAliases.has(film.filmId)) filmAliases.set(film.filmId, new Set());
+    const aliases = filmAliases.get(film.filmId);
+    [film.titleZh, film.titleEn, ...(film.aliases || [])].filter(Boolean).forEach((title) => aliases.add(title));
     film.labs = film.colors.map(hexToLab);
+  });
+  FILMS.forEach((film) => {
+    film.aliases = [...filmAliases.get(film.filmId)];
   });
 
   function roleNames(colors) {
@@ -384,7 +400,106 @@
   const MATCH_LIMIT = 3;
   const MATCH_THRESHOLD = 12;
 
-  function buildMatch(film, users, userLabs, primaryDistance, score) {
+  const COMPOSITE_TOLERANCE = 1.35;
+  const W_ANCHOR = 0.6;
+  const W_AUX = 0.25;
+  const W_RELATION = 0.15;
+
+  function labToLch(lab) {
+    const C = Math.sqrt(lab.a * lab.a + lab.b * lab.b);
+    let h = (Math.atan2(lab.b, lab.a) * 180) / Math.PI;
+    if (h < 0) h += 360;
+    return { L: lab.L, C, h };
+  }
+
+  function signedHueDelta(h1, h2) {
+    let d = (h1 - h2) % 360;
+    if (d > 180) d -= 360;
+    if (d < -180) d += 360;
+    return d;
+  }
+
+  function pairRelation(labA, labB) {
+    const a = labToLch(labA);
+    const b = labToLch(labB);
+    return {
+      dL: b.L - a.L,
+      dC: b.C - a.C,
+      dh: signedHueDelta(b.h, a.h),
+      neutral: a.C < 5 || b.C < 5
+    };
+  }
+
+  // 0 = 两个输入色的关系形状与两个槽位完全一致
+  function relationPenalty(userPair, slotPair) {
+    const rL = Math.min(2, Math.abs(userPair.dL - slotPair.dL) / 10);
+    const rC = Math.min(2, Math.abs(userPair.dC - slotPair.dC) / 8);
+    const rH = Math.min(2, Math.abs(userPair.dh - slotPair.dh) / 30);
+    const hueWeight = userPair.neutral || slotPair.neutral ? 0.1 : 0.4;
+    return 0.4 * rL + 0.2 * rC + hueWeight * rH;
+  }
+
+  function evaluateFilm(film, userLabs) {
+    const slots = film.labs;
+    const anchorLab = userLabs[0];
+    let anchorIndex = 0;
+    let primaryDistance = deltaE2000(anchorLab, slots[0]);
+    for (let index = 1; index < slots.length; index += 1) {
+      const distance = deltaE2000(anchorLab, slots[index]);
+      if (distance < primaryDistance) {
+        primaryDistance = distance;
+        anchorIndex = index;
+      }
+    }
+
+    const anchorMatch = { userIndex: 0, index: anchorIndex, distance: primaryDistance };
+    if (primaryDistance > MATCH_THRESHOLD || userLabs.length === 1) {
+      return {
+        primaryDistance,
+        composite: primaryDistance,
+        assignment: [anchorMatch]
+      };
+    }
+
+    const available = slots.map((_, index) => index).filter((index) => index !== anchorIndex);
+    const slotRelations = available.map((index) => pairRelation(slots[anchorIndex], slots[index]));
+    const auxiliaries = userLabs.slice(1, slots.length).map((lab) => {
+      const userRelation = pairRelation(anchorLab, lab);
+      return available.map((index, position) => ({
+        index,
+        distance: deltaE2000(lab, slots[index]),
+        relation: relationPenalty(userRelation, slotRelations[position])
+      }));
+    });
+
+    // Compare assignments using the mean auxiliary distance and relation penalty.
+    // Reserve the closest anchor slot before scoring any of the remaining slots.
+    let best = null;
+    const assignment = [];
+    function search(userIndex, used, distanceSum, relationSum) {
+      if (userIndex === auxiliaries.length) {
+        const score = W_AUX * distanceSum + W_RELATION * relationSum;
+        if (!best || score < best.score) best = { score, assignment: assignment.slice() };
+        return;
+      }
+      auxiliaries[userIndex].forEach((slot, position) => {
+        const bit = 1 << position;
+        if (used & bit) return;
+        assignment.push({ userIndex: userIndex + 1, index: slot.index, distance: slot.distance });
+        search(userIndex + 1, used | bit, distanceSum + slot.distance, relationSum + slot.relation);
+        assignment.pop();
+      });
+    }
+    search(0, 0, 0, 0);
+
+    return {
+      primaryDistance,
+      composite: W_ANCHOR * primaryDistance + best.score / auxiliaries.length,
+      assignment: [anchorMatch, ...best.assignment]
+    };
+  }
+
+  function buildMatch(film, users, evaluation) {
     const output = film.colors.map((hex, index) => ({
       hex: hex.toUpperCase(),
       originalHex: hex.toUpperCase(),
@@ -396,34 +511,34 @@
       color.name = names[index];
     });
 
-    // The first selected colour is the anchor. It always wins its nearest
-    // swatch; additional selected colours fill other unused slots verbatim.
     const used = new Set();
     const mappings = [];
-    userLabs.forEach((lab, userIndex) => {
-      const candidates = film.labs
-        .map((candidate, index) => ({ index, distance: deltaE2000(lab, candidate) }))
-        .sort((a, b) => a.distance - b.distance);
-      const pick = candidates.find((candidate) => !used.has(candidate.index));
-      if (!pick) return;
-      used.add(pick.index);
+    const applyMapping = (userIndex, index, distance) => {
+      if (used.has(index)) return false;
+      used.add(index);
       const anchor = userIndex === 0;
-      output[pick.index] = {
+      output[index] = {
         hex: users[userIndex].toUpperCase(),
-        originalHex: film.colors[pick.index].toUpperCase(),
-        name: names[pick.index],
-        index: pick.index,
+        originalHex: film.colors[index].toUpperCase(),
+        name: names[index],
+        index,
         isUser: true,
         isAnchor: anchor,
         userHex: users[userIndex].toUpperCase(),
-        distance: pick.distance
+        distance
       };
       mappings.push({
         userHex: users[userIndex].toUpperCase(),
-        index: pick.index,
-        distance: pick.distance,
+        userIndex,
+        index,
+        distance,
         anchor
       });
+      return true;
+    };
+
+    (evaluation.assignment || []).forEach((item) => {
+      applyMapping(item.userIndex, item.index, item.distance);
     });
 
     const anchorMapping = mappings.find((mapping) => mapping.anchor) || mappings[0];
@@ -438,8 +553,8 @@
       colors: output,
       mappings,
       anchorIndex: anchorMapping ? anchorMapping.index : -1,
-      primaryDistance,
-      score
+      primaryDistance: evaluation.primaryDistance,
+      score: evaluation.composite
     };
   }
 
@@ -451,33 +566,45 @@
     if (!users.length || !FILMS.length) return { users: [], matches: [] };
 
     const userLabs = users.map(hexToLab);
-    const primaryLab = userLabs[0];
-    const ranked = [];
+    const candidates = [];
 
-    FILMS.forEach((film) => {
-      const primaryDistance = Math.min(...film.labs.map((lab) => deltaE2000(primaryLab, lab)));
-      if (primaryDistance > MATCH_THRESHOLD) return;
-      let score = primaryDistance;
-      if (userLabs.length > 1) {
-        const rest = userLabs.slice(1).map((lab) => Math.min(...film.labs.map((candidate) => deltaE2000(lab, candidate))));
-        const restAverage = rest.reduce((sum, value) => sum + value, 0) / rest.length;
-        score = primaryDistance * 0.7 + restAverage * 0.3;
-      }
-      ranked.push({ film, score, primaryDistance });
+    FILMS.forEach((film, sourceIndex) => {
+      if (film.duplicateOf) return;
+      const evaluation = evaluateFilm(film, userLabs);
+      // 锚点色必须真的落在色板里
+      if (evaluation.primaryDistance > MATCH_THRESHOLD) return;
+      candidates.push({
+        film,
+        sourceIndex,
+        evaluation,
+        primaryDistance: evaluation.primaryDistance,
+        score: evaluation.composite
+      });
     });
 
-    ranked.sort((a, b) => a.score - b.score || a.primaryDistance - b.primaryDistance);
+    // 相对门槛：综合分只需接近本批最优值，不再用绝对常数。
+    // 这样辅助色"有没有近似槽位"才真正决定谁能留下。
+    let ranked = candidates;
+    // 单色输入时综合分就等于锚点 ΔE，没有"辅助色匹配"可言，不做相对裁剪。
+    if (userLabs.length > 1 && candidates.length) {
+      const bestComposite = candidates.reduce((min, item) => Math.min(min, item.score), Infinity);
+      const cutoff = bestComposite * COMPOSITE_TOLERANCE;
+      ranked = candidates.filter((item) => item.score <= cutoff);
+    }
+
+    // 只按锚点色的 ΔE 数值升序排序；综合分只用于过滤，不参与排序。
+    ranked.sort((a, b) => a.primaryDistance - b.primaryDistance || a.sourceIndex - b.sourceIndex);
     const selected = [];
     const seen = new Set();
     for (const item of ranked) {
-      const key = item.film.key || item.film.id || item.film.titleZh;
-      if (seen.has(key)) continue;
-      seen.add(key);
+      const { filmId } = item.film;
+      if (seen.has(filmId)) continue;
+      seen.add(filmId);
       selected.push(item);
       if (selected.length >= MATCH_LIMIT) break;
     }
     const matches = selected.map((item) =>
-      buildMatch(item.film, users, userLabs, item.primaryDistance, item.score)
+      buildMatch(item.film, users, item.evaluation)
     );
 
     return {

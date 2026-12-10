@@ -2,15 +2,21 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="description" content="CHROMA 色谱 —— 输入 1–8 个颜色，生成单色、邻近、渐变、优化与智能电影级配色，并找到适合的应用场景。">
   <meta name="theme-color" content="#08090b">
   <title>色谱 CHROMA · 配色灵感生成器</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2308090b'/%3E%3Crect x='7' y='14' width='3.5' height='11' rx='1.5' fill='%23ff6b35'/%3E%3Crect x='12.5' y='9' width='3.5' height='16' rx='1.5' fill='%23ff9a6c'/%3E%3Crect x='18' y='5' width='3.5' height='20' rx='1.5' fill='%23f3f1ec'/%3E%3Crect x='23.5' y='11' width='3.5' height='14' rx='1.5' fill='%232ec4b6'/%3E%3C/svg%3E">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=visual-p2">
+  <link rel="stylesheet" href="prism.css?v=workflow-p2">
+  <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js"}}</script>
 </head>
-<body data-theme="dark">
-  <canvas class="fluid-canvas" id="fluid-canvas" aria-hidden="true"></canvas>
+<body class="prism-home navigation-v2" data-theme="dark" data-nav-section="studio">
+  <script>
+    try {
+      if (localStorage.getItem('chroma:site-theme') === 'light') document.body.dataset.theme = 'light';
+    } catch (error) { /* Theme remains usable without storage. */ }
+  </script>
   <a class="skip-link" href="#console">跳到配色控制台</a>
   <noscript>
     <div class="noscript">本页面需要 JavaScript 才能实时生成配色，请启用后刷新。</div>
@@ -34,63 +40,466 @@
         </span>
       </a>
 
-      <nav class="header-nav" id="header-nav" aria-label="配色分类">
-        <a href="#mono" data-spy="mono">单色</a>
-        <a href="#analogous" data-spy="analogous">邻近</a>
-        <a href="#gradients" data-spy="gradients">渐变</a>
-        <a href="#harmonize" data-spy="harmonize">优化</a>
-        <a href="#cinematic" data-spy="cinematic">电影</a>
-        <a href="#applications" data-spy="applications">场景</a>
-        <a href="#interface" data-spy="interface">界面</a>
+      <nav class="header-nav nav-dock" id="header-nav" aria-label="主导航">
+        <a class="nav-dock-link is-active" href="#studio" data-spy="studio" aria-current="location">
+          <svg class="nav-dock-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m13 3-8 11h6l-1 7 9-11h-6z"/><path d="M19 3v4m-2-2h4"/></svg>
+          <span class="nav-dock-copy"><span class="nav-dock-meta" aria-hidden="true"><b>01</b> GENERATE</span><span class="nav-dock-label">生成</span></span>
+        </a>
+        <div class="nav-branch" data-branch="gallery">
+          <a class="nav-dock-link" href="#inspiration" data-spy="inspiration">
+            <svg class="nav-dock-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.35"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.35"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.35"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.35"/></svg>
+            <span class="nav-dock-copy"><span class="nav-dock-meta" aria-hidden="true"><b>02</b> GALLERY</span><span class="nav-dock-label">配色画廊</span></span>
+          </a>
+          <button class="nav-branch-toggle" type="button" aria-label="配色画廊子功能" aria-expanded="false" aria-controls="nav-gallery-top-panel" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
+          <div class="nav-branch-panel" id="nav-gallery-top-panel" hidden></div>
+        </div>
+        <div class="nav-branch" data-branch="application">
+          <a class="nav-dock-link" href="#application" data-spy="application">
+            <svg class="nav-dock-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 8 9-5 9 5-9 5zm0 4.5 9 5 9-5m-18 5 9 5 9-5"/></svg>
+            <span class="nav-dock-copy"><span class="nav-dock-meta" aria-hidden="true"><b>03</b> APPLICATION</span><span class="nav-dock-label">设计与应用</span></span>
+          </a>
+          <button class="nav-branch-toggle" type="button" aria-label="设计与应用子功能" aria-expanded="false" aria-controls="nav-application-top-panel" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
+          <div class="nav-branch-panel" id="nav-application-top-panel" hidden></div>
+        </div>
+        <a class="nav-dock-link" href="#collection" data-spy="collection">
+          <svg class="nav-dock-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5a1.5 1.5 0 0 1 1.5-1.5h9A1.5 1.5 0 0 1 18 5v15l-6-4.2L6 20z"/></svg>
+          <span class="nav-dock-copy"><span class="nav-dock-meta" aria-hidden="true"><b>04</b> COLLECTION</span><span class="nav-dock-label">收藏<span class="nav-count" id="fav-count-header">0</span></span></span>
+        </a>
       </nav>
 
       <div class="header-actions">
-        <button class="btn btn-ghost btn-sm" type="button" data-action="random" aria-label="随机灵感">
+        <button class="theme-switch" id="theme-switch" type="button" role="switch" aria-checked="false" aria-label="浅色主题" title="切换浅色主题">
+          <span class="theme-switch-track" aria-hidden="true">
+            <svg class="theme-switch-icon theme-switch-moon" viewBox="0 0 24 24"><path d="M20 15.2A8.5 8.5 0 0 1 8.8 4 8.5 8.5 0 1 0 20 15.2Z"/></svg>
+            <svg class="theme-switch-icon theme-switch-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.66 6.34l1.41-1.41"/></svg>
+            <span class="theme-switch-knob"></span>
+          </span>
+          <span class="prism-theme-label" aria-hidden="true">深色</span>
+        </button>
+        <button class="btn btn-ghost btn-sm" type="button" data-action="random" aria-label="换一组灵感">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3.2a3 3 0 0 1 2.4 1.2l5 6.6a3 3 0 0 0 2.4 1.2H20M17.5 13.5 20 16l-2.5 2.5M4 17h3.2a3 3 0 0 0 2.4-1.2l.8-1.1M13.6 9.2l.8-1a3 3 0 0 1 2.4-1.2H20M17.5 4.5 20 7l-2.5 2.5"/></svg>
-          <span>随机灵感</span>
+          <span>换一组灵感</span>
         </button>
       </div>
     </div>
   </header>
 
+  <nav class="mobile-nav nav-dock" id="mobile-nav" aria-label="主导航">
+    <a class="nav-dock-link is-active" href="#studio" data-spy="studio" aria-current="location">
+      <svg class="nav-dock-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m13 3-8 11h6l-1 7 9-11h-6z"/><path d="M19 3v4m-2-2h4"/></svg>
+      <span class="nav-dock-copy"><span class="nav-dock-label">生成</span></span>
+    </a>
+    <div class="nav-branch" data-branch="gallery">
+      <a class="nav-dock-link" href="#inspiration" data-spy="inspiration">
+        <svg class="nav-dock-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.35"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.35"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.35"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.35"/></svg>
+        <span class="nav-dock-copy"><span class="nav-dock-label">配色画廊</span></span>
+      </a>
+      <button class="nav-branch-toggle" type="button" aria-label="配色画廊子功能" aria-expanded="false" aria-controls="nav-gallery-bottom-panel" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
+      <div class="nav-branch-panel" id="nav-gallery-bottom-panel" hidden></div>
+    </div>
+    <div class="nav-branch" data-branch="application">
+      <a class="nav-dock-link" href="#application" data-spy="application">
+        <svg class="nav-dock-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 8 9-5 9 5-9 5zm0 4.5 9 5 9-5m-18 5 9 5 9-5"/></svg>
+        <span class="nav-dock-copy"><span class="nav-dock-label">设计与应用</span></span>
+      </a>
+      <button class="nav-branch-toggle" type="button" aria-label="设计与应用子功能" aria-expanded="false" aria-controls="nav-application-bottom-panel" hidden><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4"/></svg></button>
+      <div class="nav-branch-panel" id="nav-application-bottom-panel" hidden></div>
+    </div>
+    <a class="nav-dock-link" href="#collection" data-spy="collection">
+      <svg class="nav-dock-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5a1.5 1.5 0 0 1 1.5-1.5h9A1.5 1.5 0 0 1 18 5v15l-6-4.2L6 20z"/></svg>
+      <span class="nav-dock-copy"><span class="nav-dock-label">收藏<span class="nav-count" id="fav-count-mobile">0</span></span></span>
+    </a>
+  </nav>
+
+  <template id="nav-gallery-beads">
+    <ul class="nav-bead-track" aria-label="配色画廊子功能">
+      <li class="nav-bead-item" style="--bead-index:0">
+        <a class="nav-bead-link" href="#mono" data-bead="mono">
+          <span class="nav-bead-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 5v14"/></svg></span><span>单色搭配</span>
+        </a>
+      </li>
+      <li class="nav-bead-item" style="--bead-index:1">
+        <a class="nav-bead-link" href="#analogous" data-bead="analogous">
+          <span class="nav-bead-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="4"/><circle cx="16" cy="12" r="4"/></svg></span><span>邻近色搭配</span>
+        </a>
+      </li>
+      <li class="nav-bead-item" style="--bead-index:2">
+        <a class="nav-bead-link" href="#gradients" data-bead="gradients">
+          <span class="nav-bead-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M9 5 5 9m11-3L6 16m13-5-8 8"/></svg></span><span>渐变实验室</span>
+        </a>
+      </li>
+      <li class="nav-bead-item" style="--bead-index:3">
+        <a class="nav-bead-link" href="#harmonize" data-bead="harmonize">
+          <span class="nav-bead-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="m12 5 6 10H6z"/></svg></span><span>和谐实验室</span>
+        </a>
+      </li>
+      <li class="nav-bead-item" style="--bead-index:4">
+        <a class="nav-bead-link" href="#cinematic" data-bead="cinematic">
+          <span class="nav-bead-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 5v14M16 5v14M4 10h4m8 0h4M4 14h4m8 0h4"/></svg></span><span>电影级搭配</span>
+        </a>
+      </li>
+    </ul>
+  </template>
+  <template id="nav-application-beads">
+    <ul class="nav-bead-track" aria-label="设计与应用子功能">
+      <li class="nav-bead-item" style="--bead-index:0">
+        <a class="nav-bead-link" href="#preview-application" data-scene-preview="poster" data-bead="poster">
+          <span class="nav-bead-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M8 8h8m-8 4h5m-5 4h8"/></svg></span><span>海报</span>
+        </a>
+      </li>
+      <li class="nav-bead-item" style="--bead-index:1">
+        <a class="nav-bead-link" href="#preview-application" data-scene-preview="mobile" data-bead="mobile">
+          <span class="nav-bead-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M10 5h4m-3 14h2"/></svg></span><span>手机</span>
+        </a>
+      </li>
+      <li class="nav-bead-item" style="--bead-index:2">
+        <a class="nav-bead-link" href="#preview-application" data-scene-preview="web" data-bead="web">
+          <span class="nav-bead-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M7 6.5h.1m3 0h.1"/></svg></span><span>网页</span>
+        </a>
+      </li>
+      <li class="nav-bead-item" style="--bead-index:3">
+        <a class="nav-bead-link" href="#preview-application" data-scene-preview="illustration" data-bead="illustration">
+          <span class="nav-bead-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 16 9-12a2 2 0 0 1 3 2.6L11 18m-3-2c-2 0-3 1-3 3L3 21h5c2 0 3-1 3-3z"/></svg></span><span>插画</span>
+        </a>
+      </li>
+      <li class="nav-bead-item" style="--bead-index:4">
+        <a class="nav-bead-link" href="#preview-application" data-scene-preview="brand" data-bead="brand">
+          <span class="nav-bead-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9zm0 0v9m8-4.5L12 12l-8-4.5m8 4.5v9"/></svg></span><span>品牌</span>
+        </a>
+      </li>
+    </ul>
+  </template>
+
   <main id="top">
     <div class="shell">
-      <section class="hero" aria-labelledby="hero-title">
+      <section class="hero" id="studio" aria-labelledby="hero-title">
+        <h1 class="sr-only" id="hero-title">CHROMA 色谱工作室</h1>
         <div class="hero-top">
-          <div class="hero-copy">
-            <p class="kicker">
-              <span class="live-dot" aria-hidden="true"></span>
-              CHROMA / 色彩和谐引擎
-              <span class="kicker-alt">OKLCH POWERED</span>
-            </p>
-            <h1 id="hero-title"><span class="wd-line"><span>输入颜色，</span></span><span class="wd-line"><span class="grad-text">生成整套配色。</span></span></h1>
-            <p class="hero-sub">从一组颜色出发，得到单色、邻近、渐变、优化与智能电影级配色；再落成界面，并找到适合的应用场景。</p>
+          <div class="prism-stage" role="group" aria-label="Prism Core 玻璃立方体，拖动或使用方向键旋转">
+            <img class="prism-fallback prism-fallback--dark" src="prism-static-dark.webp" alt="" fetchpriority="low">
+            <img class="prism-fallback prism-fallback--light" src="prism-static-light.webp" alt="" fetchpriority="low">
+            <canvas aria-hidden="true"></canvas>
           </div>
 
-          <aside class="hero-preview" aria-label="当前主色预览">
-            <div class="hero-preview-head">
-              <span>当前主色</span>
-              <code id="hero-hex">#FF6B35</code>
+          <a class="prism-hero-link" href="#console">开始配色 <span aria-hidden="true">↓</span></a>
+
+          <aside class="hero-preview palette-preview" id="palette-preview" aria-label="配色方案可视化预览">
+            <div class="preview-head">
+              <div>
+                <h3 class="preview-title" id="preview-application-title">配色预览</h3>
+              </div>
+              <div class="preview-head-actions">
+                <code id="preview-hex">#FF6B35</code>
+                <button class="preview-copy-btn" id="preview-copy" type="button" aria-label="复制 HEX · 当前主色" title="复制 HEX">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg>
+                </button>
+              </div>
             </div>
-            <div class="hero-bars" id="hero-bars" aria-label="主色明度阶梯，点击色块可复制"></div>
-            <div class="hero-preview-foot">
-              <span id="hero-hue">暖橙 · H 45°</span>
-              <button type="button" class="text-btn" id="copy-primary">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/></svg>
-                复制
+
+            <div class="preview-tabs" role="tablist" aria-label="选择预览载体">
+              <button class="preview-tab is-active" type="button" role="tab" id="preview-tab-poster" aria-controls="preview-panel-poster" aria-selected="true" data-preview="poster">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M8 7h8M8 11h5M8 15h7"/></svg>
+                海报
+              </button>
+              <button class="preview-tab" type="button" role="tab" id="preview-tab-mobile" aria-controls="preview-panel-mobile" aria-selected="false" data-preview="mobile">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.8" width="10" height="18.4" rx="2.2"/><path d="M10.5 5h3M11 18.5h2"/></svg>
+                手机
+              </button>
+              <button class="preview-tab" type="button" role="tab" id="preview-tab-web" aria-controls="preview-panel-web" aria-selected="false" data-preview="web">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 8h18M7 6.2h.01M10 6.2h.01"/></svg>
+                网页
+              </button>
+              <button class="preview-tab" type="button" role="tab" id="preview-tab-illustration" aria-controls="preview-panel-illustration" aria-selected="false" data-preview="illustration">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 17 5.5-6 3.5 3.4L17.5 8 21 12"/><circle cx="8" cy="7" r="2.2"/><path d="M3 21h18"/></svg>
+                插画
+              </button>
+              <button class="preview-tab" type="button" role="tab" id="preview-tab-brand" aria-controls="preview-panel-brand" aria-selected="false" data-preview="brand">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 5-8 5-8-5 8-5Z"/><path d="m4 13 8 5 8-5M4 18l8 5 8-5"/></svg>
+                品牌
               </button>
             </div>
+
+            <div class="preview-stage" id="preview-stage">
+              <div class="preview-scene is-active" id="preview-panel-poster" role="tabpanel" aria-labelledby="preview-tab-poster" data-scene="poster">
+                <div class="poster-preview">
+                  <div class="poster-selector" role="group" aria-label="海报模板">
+                    <button type="button" data-poster-template="editorial" aria-pressed="true" aria-controls="poster-deck">编辑式</button>
+                    <button type="button" data-poster-template="experimental" aria-pressed="false" aria-controls="poster-deck">实验艺术</button>
+                    <button type="button" data-poster-template="commercial" aria-pressed="false" aria-controls="poster-deck">商业宣传</button>
+                  </div>
+                  <div class="poster-deck" id="poster-deck">
+                    <article class="poster-sheet poster-editorial" data-poster-design="editorial" aria-labelledby="poster-editorial-title" lang="en">
+                      <div class="poster-edition"><span>Form Studies<br>Exhibition Series</span><span>No. 07<br>September</span></div>
+                      <h4 id="poster-editorial-title">FORM<span>FIELD</span></h4>
+                      <div class="poster-editorial-art" aria-hidden="true">
+                        <i class="poster-editorial-axis"></i><i class="poster-editorial-slab"></i>
+                        <i class="poster-editorial-disc"></i><i class="poster-editorial-arc"></i>
+                      </div>
+                      <div class="poster-editorial-info">
+                        <p>An exhibition on the geometry of everyday life.</p>
+                        <div><strong>18–29 SEP</strong><span>FORM STUDIES GALLERY</span></div>
+                      </div>
+                      <div class="poster-inks" aria-hidden="true"></div>
+                    </article>
+
+                    <article class="poster-sheet poster-experimental" data-poster-design="experimental" aria-labelledby="poster-experimental-title" lang="en" hidden>
+                      <div class="poster-edition"><span>Night Signal</span><span>Live Electronics</span></div>
+                      <div class="poster-experimental-art" aria-hidden="true">
+                        <i class="poster-experimental-orbit"></i><i class="poster-experimental-disc"></i>
+                        <i class="poster-experimental-cut"></i><i class="poster-experimental-sweep"></i>
+                      </div>
+                      <h4 id="poster-experimental-title"><span>AFTER</span><span>HOURS</span></h4>
+                      <div class="poster-experimental-info">
+                        <div><strong>26 SEP</strong><span>FRI / 22:00</span></div>
+                        <p>Room 04<br>Modular sets &amp; live visuals</p>
+                      </div>
+                      <div class="poster-inks" aria-hidden="true"></div>
+                    </article>
+
+                    <article class="poster-sheet poster-commercial" data-poster-design="commercial" aria-labelledby="poster-commercial-title" lang="en" hidden>
+                      <div class="poster-edition"><span>ARC AUDIO</span><span>PORTABLE SERIES</span></div>
+                      <h4 id="poster-commercial-title">Sound in<br>motion.</h4>
+                      <div class="poster-commercial-visual">
+                        <span class="poster-product-index">ARC / 01</span>
+                        <div class="poster-speaker" aria-hidden="true"><i></i></div>
+                      </div>
+                      <div class="poster-commercial-info">
+                        <div><strong>ARC 01</strong><p>Portable sound for wherever you go.</p></div>
+                        <span class="poster-commercial-cta">MEET ARC 01 <span aria-hidden="true">↗</span></span>
+                      </div>
+                      <div class="poster-inks" aria-hidden="true"></div>
+                    </article>
+                  </div>
+                </div>
+              </div>
+              <div class="preview-scene" id="preview-panel-mobile" role="tabpanel" aria-labelledby="preview-tab-mobile" data-scene="mobile">
+                <div class="study-mobile">
+                  <article class="coast-phone" aria-labelledby="coast-app-title">
+                    <div class="coast-screen">
+                      <div class="coast-status" aria-label="9:41，信号正常，电量充足">
+                        <span aria-hidden="true">9:41</span>
+                        <span class="coast-camera" aria-hidden="true"></span>
+                        <svg viewBox="0 0 58 15" aria-hidden="true">
+                          <path fill="currentColor" d="M0 10h3v4H0zm5-3h3v7H5zm5-3h3v10h-3zm5-3h3v13h-3z"/>
+                          <path d="M23 5a10 10 0 0 1 14 0m-12 3a7 7 0 0 1 10 0m-8 3a4 4 0 0 1 6 0" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                          <rect x="40" y="3" width="16" height="10" rx="2" fill="none" stroke="currentColor"/>
+                          <path fill="currentColor" d="M57 6h1v4h-1z"/><rect fill="currentColor" x="42" y="5" width="12" height="6" rx="1"/>
+                        </svg>
+                      </div>
+
+                      <div class="coast-main">
+                        <header class="coast-appbar">
+                          <h4 id="coast-app-title"><span class="coast-logo" aria-hidden="true">
+                            <svg viewBox="0 0 24 24"><path d="M3 10c3-4 6-4 9 0s6 4 9 0M3 15c3-4 6-4 9 0s6 4 9 0"/></svg>
+                          </span>沿岸</h4>
+                          <span class="coast-location"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 10c0 5-7 10-7 10S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.2"/></svg>厦门 · 黄厝</span>
+                        </header>
+
+                        <div class="coast-heading">
+                          <h5>今日潮汐</h5><time datetime="2026-06-18">6月18日 · 周四</time>
+                        </div>
+                        <div class="coast-filters" aria-label="内容分类">
+                          <span class="coast-filter-current" aria-current="true">概览</span><span>潮汐</span><span>步道</span>
+                        </div>
+
+                        <section class="coast-tide-card" aria-label="潮汐概览">
+                          <div class="coast-tide-head">
+                            <div><span>下一次低潮</span><strong>16:40</strong></div>
+                            <span class="coast-tide-chip"><i></i>落潮中</span>
+                          </div>
+                          <div class="coast-chart" role="img" aria-label="潮位趋势图，下一次低潮为 16:40">
+                            <svg viewBox="0 0 295 65" preserveAspectRatio="none" aria-hidden="true">
+                              <path class="coast-chart-grid" d="M0 14h295M0 35h295M0 56h295M1 0v65M98 0v65M197 0v65M294 0v65"/>
+                              <path class="coast-chart-fill" d="M0 43C30 46 49 8 81 8c40 0 53 47 94 47 42 0 70-22 120-38v48H0Z"/>
+                              <path class="coast-chart-line" d="M0 43C30 46 49 8 81 8c40 0 53 47 94 47 42 0 70-22 120-38"/>
+                              <path class="coast-chart-marker" d="M175 3v61"/><circle class="coast-chart-point" cx="175" cy="55" r="4"/>
+                            </svg>
+                            <div class="coast-chart-times" aria-hidden="true"><span>06:00</span><span>12:00</span><span>18:00</span><span>00:00</span></div>
+                          </div>
+                          <div class="coast-tide-foot">
+                            <span>低潮水位 <b>0.6 m</b></span><span class="coast-tide-action">查看潮汐表 <span aria-hidden="true">↗</span></span>
+                          </div>
+                        </section>
+
+                        <div class="coast-high-tide">
+                          <i aria-hidden="true"></i><span>今晚高潮 <strong>22:35</strong></span><strong>4.2 m</strong>
+                        </div>
+
+                        <section class="coast-trails" aria-labelledby="coast-trails-title">
+                          <div class="coast-trails-heading"><h5 id="coast-trails-title">附近步道</h5><span>黄厝片区</span></div>
+                          <ul>
+                            <li>
+                              <span class="coast-map coast-map-first" aria-hidden="true"><svg viewBox="0 0 42 42"><path d="M0 26 13 13l11 3L42 1v41H0Z"/><path d="m5 33 10-11 9 1L35 13"/><circle cx="35" cy="13" r="2.5"/></svg></span>
+                              <span><strong>黄厝海岸线</strong><small>3.2 km · 步行约 45 分钟</small></span>
+                              <svg class="coast-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+                            </li>
+                            <li>
+                              <span class="coast-map coast-map-second" aria-hidden="true"><svg viewBox="0 0 42 42"><path d="M0 20 13 26l11-16L42 6v36H0Z"/><path d="m5 27 9 6 13-15 8-2"/><circle cx="35" cy="16" r="2.5"/></svg></span>
+                              <span><strong>椰风寨海滨道</strong><small>2.1 km · 步行约 30 分钟</small></span>
+                              <svg class="coast-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+                            </li>
+                          </ul>
+                        </section>
+                      </div>
+
+                      <div class="coast-bottom" aria-label="示例底部导航">
+                        <span class="coast-nav-current" aria-current="page"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 11 9-7 9 7M5 10v10h14V10M10 20v-6h4v6"/></svg></i>首页</span>
+                        <span><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8c3-4 6-4 9 0s6 4 9 0M3 14c3-4 6-4 9 0s6 4 9 0M3 19h18"/></svg></i>潮汐</span>
+                        <span><i><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="18" r="2"/><circle cx="19" cy="6" r="2"/><path d="M7 18h8a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h8"/></svg></i>路线</span>
+                        <span><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16l-6-4-6 4Z"/></svg></i>收藏</span>
+                      </div>
+                    </div>
+                  </article>
+                </div>
+              </div>
+              <div class="preview-scene" id="preview-panel-web" role="tabpanel" aria-labelledby="preview-tab-web" data-scene="web">
+                <div class="pv-web">
+                  <div class="pv-browser">
+                    <div class="pv-browser-bar"><span class="pv-dots"><i></i><i></i><i></i></span><span>chroma.studio</span><span>↗</span></div>
+                    <div class="pv-web-page">
+                      <div class="pv-web-nav"><b>CHROMA</b><span>WORK&nbsp;&nbsp; ABOUT&nbsp;&nbsp; CONTACT</span></div>
+                      <div class="pv-web-hero">
+                        <div class="pv-web-copy">
+                          <p>INDEPENDENT DESIGN STUDIO</p>
+                          <h3>Make sense<br>of color.</h3>
+                          <p class="pv-web-body">A living palette for brands that want to be remembered. Strategy, identity and digital, built around color.</p>
+                          <div class="pv-web-actions"><span class="pv-web-cta">Explore →</span><span class="pv-web-ghost">Case studies</span></div>
+                        </div>
+                        <div class="pv-web-visual" aria-hidden="true"><i></i></div>
+                      </div>
+                      <div class="pv-web-cards">
+                        <div><span>Brand systems</span></div>
+                        <div><span>Digital products</span></div>
+                        <div><span>Art direction</span></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="preview-scene" id="preview-panel-illustration" role="tabpanel" aria-labelledby="preview-tab-illustration" data-scene="illustration">
+                <div class="study-illustration" role="img" aria-label="纸雕风格的海上月夜。近岸、远山、月亮和倒影分别使用当前配色的不同色位。">
+                  <div class="study-moon"></div><div class="study-ridge"></div><div class="study-water"></div><div class="study-shore"></div>
+                </div>
+              </div>
+              <div class="preview-scene" id="preview-panel-brand" role="tabpanel" aria-labelledby="preview-tab-brand" data-scene="brand">
+                <article class="identity-board" aria-labelledby="identity-name">
+                  <svg class="identity-defs" aria-hidden="true" focusable="false" width="0" height="0">
+                    <symbol id="identity-ridge" viewBox="0 0 80 80">
+                      <path d="M6 49c13 0 18-29 33-29S59 49 74 49M6 61c17 0 24-24 39-24 12 0 17 24 29 24M6 72c21 0 25-17 45-17 12 0 14 17 23 17" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>
+                      <circle cx="61" cy="19" r="6" fill="currentColor"/>
+                    </symbol>
+                  </svg>
+
+                  <header class="identity-cover">
+                    <svg class="identity-cover-art" viewBox="0 0 360 275" preserveAspectRatio="xMaxYMax meet" aria-hidden="true" focusable="false">
+                      <g fill="none" stroke="currentColor" stroke-width="1">
+                        <path d="M-12 192C82 192 102 44 178 44s91 148 190 148"/>
+                        <path d="M-12 210C91 210 107 63 190 63s92 147 178 147"/>
+                        <path d="M-12 228C91 228 116 84 201 84s88 144 167 144"/>
+                        <path d="M-12 246C98 246 129 107 216 107s74 139 152 139"/>
+                        <path d="M-12 264C106 264 143 131 230 131s62 133 138 133"/>
+                      </g>
+                      <circle cx="273" cy="47" r="20" class="identity-cover-sun"/>
+                    </svg>
+                    <p class="identity-cover-label">山间咖啡 · 品牌识别</p>
+                    <div class="identity-lockup">
+                      <svg class="identity-mark" viewBox="0 0 80 80" aria-hidden="true"><use href="#identity-ridge"/></svg>
+                      <div>
+                        <h4 id="identity-name">山间</h4>
+                        <p lang="en">RIDGE COFFEE</p>
+                      </div>
+                    </div>
+                    <p class="identity-cover-note">独立烘焙 · 季节风味</p>
+                  </header>
+
+                  <section class="identity-colors" aria-labelledby="identity-colors-title">
+                    <h5 id="identity-colors-title">品牌色彩</h5>
+                    <dl class="identity-swatches">
+                      <div data-brand-color="p1"><dt>主色</dt><dd><code></code></dd></div>
+                      <div data-brand-color="p2"><dt>辅助</dt><dd><code></code></dd></div>
+                      <div data-brand-color="p3"><dt>强调</dt><dd><code></code></dd></div>
+                      <div data-brand-color="p4"><dt>中间调</dt><dd><code></code></dd></div>
+                      <div data-brand-color="p5"><dt>浅底</dt><dd><code></code></dd></div>
+                      <div data-brand-color="p-deep"><dt>深底</dt><dd><code></code></dd></div>
+                    </dl>
+                  </section>
+
+                  <div class="identity-specimens">
+                    <section class="identity-type" aria-labelledby="identity-type-title">
+                      <h5 id="identity-type-title">字体层级</h5>
+                      <p class="identity-type-display">山间风土</p>
+                      <p class="identity-type-body">以烘焙呈现产地的本味。</p>
+                      <p class="identity-type-latin" lang="en">Origin / Roast / Notes</p>
+                    </section>
+                    <section class="identity-graphics" aria-labelledby="identity-graphics-title">
+                      <h5 id="identity-graphics-title">辅助标志与图形</h5>
+                      <div class="identity-badges" aria-label="山脊标志在浅底与深底上的应用">
+                        <div><svg viewBox="0 0 80 80" aria-hidden="true"><use href="#identity-ridge"/></svg></div>
+                        <div><svg viewBox="0 0 80 80" aria-hidden="true"><use href="#identity-ridge"/></svg></div>
+                      </div>
+                      <p>沿山脊轮廓重复延展</p>
+                    </section>
+                  </div>
+
+                  <section class="identity-applications" aria-labelledby="identity-applications-title">
+                    <h5 id="identity-applications-title">品牌应用</h5>
+                    <div class="identity-objects">
+                      <figure class="identity-object">
+                        <div class="identity-object-stage identity-object-stage--bag">
+                          <div class="identity-bag">
+                            <div class="identity-bag-label">
+                              <svg viewBox="0 0 80 80" aria-hidden="true"><use href="#identity-ridge"/></svg>
+                              <strong>山间</strong>
+                              <span>水洗浅烘</span>
+                              <small>柑橘 · 茉莉</small>
+                              <small>250 g</small>
+                            </div>
+                          </div>
+                        </div>
+                        <figcaption>咖啡豆包装</figcaption>
+                      </figure>
+                      <figure class="identity-object">
+                        <div class="identity-object-stage identity-object-stage--cards">
+                          <div class="identity-card-back" aria-hidden="true"><svg viewBox="0 0 80 80"><use href="#identity-ridge"/></svg></div>
+                          <div class="identity-card-front">
+                            <svg viewBox="0 0 80 80" aria-hidden="true"><use href="#identity-ridge"/></svg>
+                            <strong>山间咖啡</strong>
+                            <span lang="en">Ridge Coffee Studio</span>
+                          </div>
+                        </div>
+                        <figcaption>工作室名片</figcaption>
+                      </figure>
+                      <figure class="identity-object">
+                        <div class="identity-object-stage identity-object-stage--social">
+                          <div class="identity-post">
+                            <svg class="identity-post-art" viewBox="0 0 80 80" aria-hidden="true"><use href="#identity-ridge"/></svg>
+                            <div class="identity-post-copy">
+                              <span>山间咖啡</span>
+                              <strong>新豆<br>上架</strong>
+                              <small lang="en">Seasonal release</small>
+                            </div>
+                          </div>
+                        </div>
+                        <figcaption>社交发布</figcaption>
+                      </figure>
+                    </div>
+                  </section>
+                </article>
+              </div>
+            </div>
+
           </aside>
         </div>
 
         <div class="console" id="console" tabindex="-1">
           <div class="console-head">
-            <div class="console-label">
-              <span class="console-index">INPUT</span>
-              <strong>基准色</strong>
-              <span class="console-hint">支持 HEX，多色用逗号分隔 · 最多 8 个 · 首个颜色为主色</span>
+            <div class="console-heading">
+              <h2>配色台</h2>
+              <p>添加 HEX，或锁定想保留的基准色。</p>
             </div>
-            <div class="console-badge"><span id="color-count">2</span> <span id="color-count-label">COLORS</span></div>
+            <div class="console-head-right">
+              <div class="console-badge"><span id="color-count">2</span> <span id="color-count-label">色</span></div>
+            </div>
           </div>
 
           <form class="color-form" id="color-form" novalidate>
@@ -104,75 +513,82 @@
                 inputmode="text"
                 autocomplete="off"
                 spellcheck="false"
-                placeholder="输入 HEX，如 FF6B35，按 Enter 添加"
+                placeholder="输入 HEX，如 FF6B35"
               >
             </label>
+            <button class="prism-secondary" type="button" id="add-base-color">添加</button>
             <button class="btn btn-primary btn-generate" type="submit" id="generate-btn">
               <span class="btn-generate-label">生成配色</span>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m0 0-5-5m5 5-5 5"/></svg>
             </button>
           </form>
 
-          <div class="hsv-launcher">
-            <button class="hsv-trigger" id="hsv-trigger" type="button" aria-haspopup="dialog" aria-controls="hsv-overlay">
-              <span class="hsv-trigger-orb" aria-hidden="true"></span>
-              <span class="hsv-trigger-copy">
-                <strong>HSV 取色</strong>
-              </span>
-              <span class="hsv-trigger-arrow" aria-hidden="true">
-                <svg viewBox="0 0 24 24"><path d="M8 5h8v14H8z"/><path d="m11 9 3 3-3 3"/></svg>
-              </span>
-            </button>
-            <span class="hsv-launcher-note">色环取色器</span>
-          </div>
-
           <div class="console-foot">
-            <div class="presets" aria-label="配色灵感预设">
-              <span class="presets-label">试试</span>
-              <button type="button" class="preset" data-colors="#FF7A45,#FFC371" data-name="日落">
-                <span class="preset-dot" style="--a:#FF7A45;--b:#FFC371"></span>日落
-              </button>
-              <button type="button" class="preset" data-colors="#0E4D64,#61C9C4" data-name="海岸">
-                <span class="preset-dot" style="--a:#0E4D64;--b:#61C9C4"></span>海岸
-              </button>
-              <button type="button" class="preset" data-colors="#1B4332,#95D5B2" data-name="森林">
-                <span class="preset-dot" style="--a:#1B4332;--b:#95D5B2"></span>森林
-              </button>
-              <button type="button" class="preset" data-colors="#FF2E88,#00E5FF" data-name="霓虹">
-                <span class="preset-dot" style="--a:#FF2E88;--b:#00E5FF"></span>霓虹
-              </button>
-              <button type="button" class="preset" data-colors="#A69C8D,#7F8C8D" data-name="莫兰迪">
-                <span class="preset-dot" style="--a:#A69C8D;--b:#7F8C8D"></span>莫兰迪
-              </button>
-              <button type="button" class="preset" data-colors="#3A0CA3,#4361EE" data-name="午夜">
-                <span class="preset-dot" style="--a:#3A0CA3;--b:#4361EE"></span>午夜
-              </button>
-            </div>
             <p class="form-error" id="form-error" role="status" aria-live="polite"></p>
           </div>
         </div>
 
-        <div class="hero-foot">
-          <p><span class="mono" id="palette-total">22</span> 组配色 · <span class="mono">8</span> 款渐变 · 点击任意色块复制</p>
-          <p class="hero-foot-note">按下 <kbd>Ctrl</kbd> + <kbd>Enter</kbd> 快速生成</p>
+        <section class="creation-section prism-workbench" id="workbench" aria-labelledby="creation-title">
+          <div class="prism-workbench-head">
+            <h2 id="creation-title">创作工作台</h2>
+            <div class="prism-tabs" role="tablist" aria-label="创作方式">
+              <button id="work-tab-manual" role="tab" type="button" aria-controls="work-manual" aria-selected="true">手动取色</button>
+              <button id="work-tab-mood" role="tab" type="button" aria-controls="work-mood" aria-selected="false" tabindex="-1">情绪配色</button>
+              <button id="work-tab-image" role="tab" type="button" aria-controls="work-image" aria-selected="false" tabindex="-1">图片取色</button>
+            </div>
+          </div>
+          <div class="prism-work-panel" role="tabpanel" id="work-manual" aria-labelledby="work-tab-manual">
+            <div class="prism-mode-visual" aria-hidden="true"><i></i><i></i><i></i></div>
+            <div><h3>精确选色</h3><p>用色环与饱和度面板调整颜色，再添加到配色台。</p></div>
+            <button class="prism-secondary" id="hsv-trigger" type="button" aria-haspopup="dialog" aria-controls="hsv-overlay">打开色环 <span aria-hidden="true">↗</span></button>
+          </div>
+          <div class="prism-work-panel" role="tabpanel" id="work-mood" aria-labelledby="work-tab-mood" hidden>
+            <div class="prism-mode-visual" aria-hidden="true"><i></i><i></i><i></i></div>
+            <div><h3>从情绪出发</h3><p>组合情绪关键词，生成一组可以比较、收藏和应用的颜色。</p></div>
+            <button class="prism-secondary" id="mood-entry" type="button" aria-haspopup="dialog" aria-controls="mood-overlay">选择关键词 <span aria-hidden="true">↗</span></button>
+          </div>
+          <div class="prism-work-panel" role="tabpanel" id="work-image" aria-labelledby="work-tab-image" hidden>
+            <div class="prism-mode-visual" aria-hidden="true"><i></i><i></i><i></i></div>
+            <div><h3>从图像提取</h3><p>分析图片的颜色占比，用蒙版查看颜色出现在画面的哪里。</p></div>
+            <a class="prism-secondary" href="image-to-palette.html">打开图片取色 <span aria-hidden="true">↗</span></a>
+          </div>
+        </section>
+        <div class="prism-dock-footer">
+          <button class="prism-secondary" id="save-current" type="button">收藏当前配色</button>
+          <button class="prism-secondary" id="prism-reset-palette" type="button">恢复默认配色</button>
+          <details class="prism-history"><summary>最近配色</summary><div id="prism-history-list"></div></details>
         </div>
       </section>
     </div>
 
-    <nav class="mobile-nav" id="mobile-nav" aria-label="配色分类（移动端）">
-      <a href="#mono" data-spy="mono">单色</a>
-      <a href="#analogous" data-spy="analogous">邻近</a>
-      <a href="#gradients" data-spy="gradients">渐变</a>
-      <a href="#harmonize" data-spy="harmonize">优化</a>
-      <a href="#cinematic" data-spy="cinematic">电影</a>
-      <a href="#applications" data-spy="applications">场景</a>
-      <a href="#interface" data-spy="interface">界面</a>
-    </nav>
+    <div class="shell" id="palette-root" data-density="compact">
+      <header class="chapter-band prism-gallery-heading" id="inspiration">
+        <div class="chapter-copy">
+          <h2>配色画廊</h2>
+          <p>比较色板与设计样本，查看色值、对比度与用色细节。</p>
+        </div>
+      </header>
 
-    <div class="shell" id="palette-root">
+      <div class="palette-toolbar" id="palette-toolbar">
+        <nav class="palette-categories" aria-label="配色分类快速导航">
+          <button type="button" data-target="inspiration" class="is-active" aria-pressed="true">全部</button>
+          <button type="button" data-target="mono" aria-pressed="false">单色搭配</button>
+          <button type="button" data-target="analogous" aria-pressed="false">邻近色</button>
+          <button type="button" data-target="gradients" aria-pressed="false">渐变配色</button>
+          <button type="button" data-target="harmonize" aria-pressed="false">和谐实验室</button>
+          <button type="button" data-target="cinematic" aria-pressed="false">电影级</button>
+        </nav>
+        <div class="palette-density" role="group" aria-label="配色方案展示密度">
+          <span>密度</span>
+          <button type="button" data-density="compact" class="is-active" aria-pressed="true">紧凑</button>
+          <button type="button" data-density="comfortable" aria-pressed="false">舒适</button>
+          <button type="button" data-density="large" aria-pressed="false">大图</button>
+        </div>
+      </div>
+
       <section class="palette-section" id="mono" data-section="mono" aria-labelledby="mono-title">
         <div class="section-head">
-          <div class="section-index">01</div>
+          <div class="section-index">02.01</div>
           <div class="section-copy">
             <p class="eyebrow">MONOCHROMATIC</p>
             <h2 id="mono-title">单色搭配</h2>
@@ -185,7 +601,7 @@
 
       <section class="palette-section" id="analogous" data-section="analogous" aria-labelledby="analogous-title">
         <div class="section-head">
-          <div class="section-index">02</div>
+          <div class="section-index">02.02</div>
           <div class="section-copy">
             <p class="eyebrow">ANALOGOUS EXPLORER</p>
             <h2 id="analogous-title">邻近色搭配</h2>
@@ -198,71 +614,88 @@
 
       <section class="palette-section" id="gradients" data-section="gradients" aria-labelledby="gradients-title">
         <div class="section-head">
-          <div class="section-index">03</div>
+          <div aria-hidden="true"></div>
           <div class="section-copy">
-            <p class="eyebrow">渐变实验室</p>
-            <h2 id="gradients-title">渐变色方案</h2>
-            <p class="section-desc">36 种渐变类型，整合为基础、流体光学、材质光效、氛围纹理、数字几何五类；点击分类，右侧标签从顶部落下堆叠。</p>
+            <h2 id="gradients-title">渐变实验室</h2>
           </div>
-          <div class="section-meta">36 种<span class="meta-suffix"> / 5 类</span></div>
+          <div class="section-meta">36 种渐变</div>
         </div>
         <div class="gradient-lab" data-grid="gradients"></div>
       </section>
 
       <section class="palette-section" id="harmonize" data-section="harmonize" aria-labelledby="harmonize-title">
         <div class="section-head">
-          <div class="section-index">04</div>
+          <div class="section-index">02.04</div>
           <div class="section-copy">
-            <p class="eyebrow">HARMONIZE ENGINE</p>
-            <h2 id="harmonize-title">和谐优化</h2>
-            <p class="section-desc">颜色越多越容易互相打架。把全部基准色交给优化引擎，收敛成更协调的配色；只有一个颜色时，则展开成完整配色。</p>
+            <p class="eyebrow">HARMONY LAB / RELATIONSHIP ENGINE</p>
+            <h2 id="harmonize-title">和谐实验室</h2>
+            <p class="section-desc">把当前配色放进四种关系里：色相共鸣、对比张力、柔和统一与氛围塑造。每一组结果都从实际输入色实时计算，主色保持不动。</p>
           </div>
-          <div class="section-meta"><span id="harmonize-count">2</span> <span id="harmonize-label">COLORS</span><span class="meta-suffix"> / 3 OPTIONS</span></div>
+          <div class="section-meta"><span id="harmonize-count">4</span> <span id="harmonize-label">DIRECTIONS</span><span class="meta-suffix"> / 3 INTENSITIES</span></div>
         </div>
-        <div class="grid grid--harmonize" data-grid="harmonize"></div>
+        <div class="harmony-stage" data-grid="harmonize"></div>
       </section>
 
       <section class="palette-section" id="cinematic" data-section="cinematic" aria-labelledby="cinematic-title">
         <div class="section-head">
-          <div class="section-index">05</div>
+          <div aria-hidden="true"></div>
           <div class="section-copy">
-            <p class="eyebrow">SMART CINEMATIC</p>
-            <h2 id="cinematic-title">电影级配色</h2>
-            <p class="section-desc">以你输入的主色为锚点，在 180 组电影色板中按 CIEDE2000 找出最多 3 组最近匹配；锚点色原样保留，整组五色可复制。</p>
+            <h2 id="cinematic-title" tabindex="-1">电影级配色</h2>
+            <p class="section-desc">在 <span id="cinema-palette-count">电影色板库</span>中，用 CIEDE2000 色差匹配第一个输入色。辅助色仅用于筛选。最多展示 3 组锚点 ΔE ≤ 12 的色板。</p>
           </div>
-          <div class="section-meta">180 PALETTES<span class="meta-suffix"> / ΔE2000</span></div>
         </div>
         <div class="cinema-stack" data-grid="cinematic"></div>
       </section>
 
+      <header class="chapter-band application-heading" id="application">
+        <div class="chapter-copy">
+          <h2>设计与应用</h2>
+          <p>切换载体，查看当前配色在不同设计中的用法。</p>
+        </div>
+      </header>
+
+      <section class="palette-section preview-application" id="preview-application" aria-labelledby="preview-application-title">
+        <div class="preview-application-slot" id="preview-application-slot"></div>
+      </section>
+
       <section class="palette-section" id="applications" data-section="applications" aria-labelledby="applications-title">
         <div class="section-head">
-          <div class="section-index">06</div>
+          <div class="section-index">03.01</div>
           <div class="section-copy">
             <p class="eyebrow">WHERE IT WORKS</p>
             <h2 id="applications-title">适用场景</h2>
-            <p class="section-desc">从色相、明度、饱和度与对比度出发，从 14 个场景模型中给出 9 个最匹配的应用场景。</p>
+            <p class="section-desc">根据当前配色推荐使用场景。前三项展示颜色可以怎样分配，再到对应的设计载体里查看完整预览。</p>
           </div>
-          <div class="section-meta">9 SCENES<span class="meta-suffix"> / 14 MODELS</span></div>
         </div>
-        <div class="grid grid--three" data-grid="applications"></div>
+        <div data-grid="applications"></div>
       </section>
 
-      <section class="palette-section" id="interface" data-section="interface" aria-labelledby="interface-title">
+      <section class="palette-section collection-section" id="collection" data-section="collection" aria-labelledby="collection-title">
         <div class="section-head">
-          <div class="section-index">07</div>
+          <div class="section-index">05</div>
           <div class="section-copy">
-            <p class="eyebrow">INTERFACE THEMES</p>
-            <h2 id="interface-title">界面主题</h2>
-            <p class="section-desc">把配色落成真正可用的界面 —— 点击卡片，整站切换浅色或深色主题。</p>
+            <h2 id="collection-title">配色收藏</h2>
+            <p class="section-desc">收藏需手动保存，最近配色自动记录。两者仅保存在当前浏览器。</p>
           </div>
-          <div class="section-meta">2 THEMES<span class="meta-suffix"> / CLICK TO APPLY</span></div>
+          <div class="section-meta"><span id="collection-count">0</span> 套收藏</div>
         </div>
-        <div class="grid grid--two" data-grid="interface"></div>
+        <div class="collection-toolbar">
+          <button class="btn btn-ghost btn-sm" id="collection-save" type="button">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v17l-6-4.3L6 21V4Z"/></svg>
+            收藏当前配色
+          </button>
+          <button class="btn btn-ghost btn-sm" id="collection-clear" type="button">清空收藏</button>
+        </div>
+        <div class="saved-grid" id="saved-grid"></div>
+        <div class="collection-empty" id="collection-empty">
+          <span class="collection-empty-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M6 4h12v17l-6-4.3L6 21V4Z"/></svg>
+          </span>
+          <strong>还没有收藏</strong>
+        </div>
       </section>
 
       <section class="outro" aria-labelledby="outro-title">
-        <p class="eyebrow">COLOR IS A SYSTEM</p>
         <h2 id="outro-title">颜色不是装饰，<br>是秩序。</h2>
         <div class="outro-actions">
           <button class="btn btn-primary" type="button" data-action="random">
@@ -271,7 +704,6 @@
           </button>
 
         </div>
-        <p class="outro-note">所有颜色均由 OKLCH 感知色彩空间实时计算，并自动完成色域映射。</p>
       </section>
     </div>
   </main>
@@ -282,18 +714,18 @@
         <span class="brand-mark brand-mark--sm" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
         <span>色谱 CHROMA</span>
       </div>
-      <p>点击色块复制 HEX · 点击主题卡片切换界面主题</p>
       <div class="footer-links">
-        <a href="#top">回到顶部</a>
+        <a href="#top">返回顶部</a>
         <span>© <span id="year">2026</span> CHROMA</span>
       </div>
     </div>
   </footer>
 
-  <div class="toast" id="toast" role="status" aria-live="polite">
+  <div class="toast" id="toast" aria-hidden="true">
     <span class="toast-dot" id="toast-dot"></span>
-    <span id="toast-text">已复制</span>
+    <span id="toast-text"></span>
   </div>
+  <p class="sr-only" id="action-status" role="status" aria-atomic="true"></p>
 
   <div class="modal" id="export-modal" hidden>
     <div class="modal-backdrop" data-close-modal></div>
@@ -326,6 +758,7 @@
           </button>
         </div>
       </footer>
+      <p class="sr-only" data-action-status role="status" aria-atomic="true"></p>
     </div>
   </div>
 
@@ -362,11 +795,18 @@
                 <span class="hsv-sv-marker" id="hsv-sv-marker" aria-hidden="true"></span>
               </div>
             </div>
+            <label class="hsv-hue-control" for="hsv-hue-slider">
+              <span>色相</span>
+              <input id="hsv-hue-slider" type="range" min="0" max="360" step="1" value="39">
+            </label>
             <div class="hsv-readout">
               <span class="hsv-preview" id="hsv-preview" aria-hidden="true"></span>
-              <div>
-                <strong id="hsv-hex">#FF6B35</strong>
-                <small id="hsv-values">H 39° / S 79% / V 100%</small>
+              <div class="hsv-readout-copy">
+                <label class="hsv-hex-field" for="hsv-hex-input">
+                  <span>HEX</span>
+                  <input id="hsv-hex-input" type="text" maxlength="7" autocomplete="off" spellcheck="false" value="#FF6B35">
+                </label>
+                <small id="hsv-values"><span class="hsv-component"><b>H</b> <span class="hsv-value" id="hsv-hue-value">39°</span></span> / <span class="hsv-component"><b>S</b> <span class="hsv-value" id="hsv-saturation-value">79%</span></span> / <span class="hsv-component"><b>V</b> <span class="hsv-value" id="hsv-brightness-value">100%</span></span></small>
               </div>
             </div>
             <footer class="hsv-actions">
@@ -376,13 +816,84 @@
           </div>
         </section>
       </div>
+      <p class="sr-only" data-action-status role="status" aria-atomic="true"></p>
     </div>
   </div>
 
+  <div class="mood-overlay" id="mood-overlay" hidden>
+    <div class="mood-backdrop" data-mood-close></div>
+    <section class="mood-panel" role="dialog" aria-modal="true" aria-labelledby="mood-title" tabindex="-1">
+      <header class="mood-head">
+        <div>
+          <h2 id="mood-title">让情绪，变成颜色。</h2>
+        </div>
+        <button class="mood-close" type="button" data-mood-close aria-label="关闭情绪关键词生成">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+      </header>
+
+      <div class="mood-body">
+        <div class="mood-controls">
+          <div class="mood-controls-head">
+            <span>选择关键词</span>
+            <small id="mood-selected-count">0 / 4</small>
+          </div>
+          <div class="mood-keyword-groups" id="mood-keyword-groups" aria-label="情绪关键词分类"></div>
+          <div class="mood-custom">
+            <label for="mood-custom-input">自定义关键词</label>
+            <div class="mood-custom-row">
+              <input id="mood-custom-input" type="text" maxlength="18" autocomplete="off" placeholder="例如：雨后、旧上海、柑橘汽水">
+              <button type="button" id="mood-custom-add">添加</button>
+            </div>
+          </div>
+          <div class="mood-controls-foot">
+            <button class="btn btn-ghost btn-sm" type="button" id="mood-clear">清空</button>
+            <button class="btn btn-primary btn-sm" type="button" id="mood-generate">生成情绪配色 <span>→</span></button>
+          </div>
+        </div>
+
+        <aside class="mood-result" aria-live="polite">
+          <div class="mood-result-head">
+            <div>
+              <h3 id="mood-name">等待灵感</h3>
+            </div>
+          </div>
+          <div class="mood-swatches" id="mood-swatches" aria-label="生成的情绪配色"></div>
+          <p class="mood-description" id="mood-description">选好关键词后生成配色。</p>
+          <div class="mood-result-tags" id="mood-result-tags"></div>
+          <div class="mood-result-actions">
+            <button class="btn btn-ghost btn-sm" type="button" id="mood-regenerate">重新生成</button>
+            <button class="btn btn-ghost btn-sm" type="button" id="mood-save">收藏当前配色</button>
+            <button class="btn btn-primary btn-sm" type="button" id="mood-apply" disabled>应用到配色台 <span>→</span></button>
+          </div>
+        </aside>
+      </div>
+      <p class="sr-only" data-action-status role="status" aria-atomic="true"></p>
+    </section>
+  </div>
+
+  <dialog class="cinema-scene-dialog" id="cinema-scene-preview" aria-labelledby="cinema-preview-title">
+    <header class="cinema-preview-head">
+      <h2 id="cinema-preview-title"></h2>
+      <form method="dialog">
+        <button class="btn btn-ghost btn-sm" type="submit" autofocus>关闭</button>
+      </form>
+    </header>
+    <p class="cinema-preview-status" id="cinema-preview-status" role="status" hidden></p>
+    <p class="cinema-preview-credit" id="cinema-preview-credit" hidden></p>
+  </dialog>
+
+  <button class="to-top" type="button" id="to-top" aria-label="返回顶部">
+    <svg class="to-top-ring" viewBox="0 0 46 46" aria-hidden="true" focusable="false">
+      <circle class="to-top-ring-fill" id="to-top-ring" cx="23" cy="23" r="22"></circle>
+    </svg>
+    <svg class="to-top-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 19V6M5.5 12.5 12 6l6.5 6.5"/></svg>
+  </button>
+
   <script src="matter.min.js" defer></script>
-  <script src="fluid.js" defer></script>
   <script src="cinematic-extra.js" defer></script>
   <script src="cinematic.js" defer></script>
-  <script src="app.js" defer></script>
+  <script src="prism-core.js" defer></script>
+  <script src="app.js?v=favorites-v2" defer></script>
 </body>
 </html>
